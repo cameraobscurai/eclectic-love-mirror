@@ -490,8 +490,6 @@ function CategoryGrid({
   // The open editor is a URL state, not component state — Back closes the
   // drawer, and a specific piece can be linked to directly.
   const editId = Route.useSearch().id ?? null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const [seed, setSeed] = useState<any>(null);
   const editNavigate = useNavigate({ from: Route.fullPath });
   const setEditId = useCallback(
     (id: string | null) => {
@@ -510,16 +508,7 @@ function CategoryGrid({
         .maybeSingle();
       if (error) throw error;
       if (!data?.id) throw new Error(`No inventory row for RMS ${item.rms_id}`);
-      // Hand the drawer what the grid already knows so it paints instantly
-      // instead of showing "Loading…" through a round trip.
-      setSeed({
-        id: data.id,
-        rms_id: item.rms_id,
-        title: item.title,
-        images: item.images,
-        card_background_url: item.card_background_url ?? null,
-        category_slug: item.categorySlug ?? null,
-      });
+      // A rolled-up tile is not an inventory row: fetch the actual record.
       setEditId(data.id);
     } catch (e) {
       setErr((e as Error).message);
@@ -951,8 +940,9 @@ function CategoryGrid({
           audit and a details fix are one motion. */}
       {editId && (
         <InventoryEditDrawer
+          key={editId}
           id={editId}
-          seed={seed?.id === editId ? seed : null}
+          onOpenMember={setEditId}
           focus="photos"
           onClose={() => setEditId(null)}
           onSaved={onCatalogChanged}
@@ -1156,9 +1146,9 @@ function TileFrame({
       {item.variantCount > 0 && (
         <span
           className="absolute top-2 right-2 inline-flex items-center gap-1 bg-white/85 backdrop-blur text-charcoal/75 text-[9px] uppercase tracking-[0.18em] px-1.5 py-0.5"
-          title={`${item.variantCount + 1} variants — edits apply to the primary record`}
+          title={`${item.variantCount} items — open to edit any member`}
         >
-          <Layers className="h-2.5 w-2.5" /> {item.variantCount + 1}
+          <Layers className="h-2.5 w-2.5" /> {item.variantCount}
         </span>
       )}
 
@@ -1179,7 +1169,7 @@ function TileFrame({
           </p>
           <p className="mt-0.5 text-[9px] uppercase tracking-[0.18em] text-charcoal/55 tabular-nums">
             {imageCount} {imageCount === 1 ? "image" : "images"}
-            {item.variantCount > 0 ? ` across ${item.variantCount + 1} items` : ""}
+            {item.variantCount > 0 ? ` across ${item.variantCount} items` : ""}
           </p>
         </div>
       </div>
