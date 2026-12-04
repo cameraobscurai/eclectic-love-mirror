@@ -5,6 +5,7 @@ import { useInquiry } from "@/hooks/use-inquiry";
 import { withCdnWidth } from "@/lib/image-url";
 import { analytics } from "@/lib/analytics";
 import { getCollectionCatalog } from "@/lib/phase3-catalog";
+import { indexInquiryProducts } from "@/lib/catalog-selection";
 
 // ---------------------------------------------------------------------------
 // Contact — one editorial intake form (no wizard, no steppers).
@@ -127,7 +128,7 @@ function ContactPage() {
       try {
         const catalog = await getCollectionCatalog();
         if (cancelled) return;
-        const byId = new Map(catalog.products.map((p) => [String(p.id), p]));
+        const byId = indexInquiryProducts(catalog.products);
         const resolved: SelectedPiece[] = initialIds
           .map((id) => {
             const p = byId.get(id);
