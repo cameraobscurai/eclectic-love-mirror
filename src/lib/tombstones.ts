@@ -34,6 +34,7 @@ export interface TombstoneVariant {
   dimensions: string | null;
   stockedQuantity: string | null;
   imageUrl?: string | null;
+  isLead?: boolean;
 }
 
 export interface TombstoneProduct {
@@ -82,7 +83,7 @@ export function applyTombstones<T extends TombstoneProduct>(
 
     // Lead is tombstoned but siblings remain. Promote the next survivor to
     // display-lead rather than rendering a tile sourced from a dead row.
-    const [promoted, ...rest] = survivors;
+    const promoted = survivors[0]!;
     let images = p.images;
     if (promoted.imageUrl) {
       const hit = images.find((img) => img.url === promoted.imageUrl);
@@ -102,13 +103,14 @@ export function applyTombstones<T extends TombstoneProduct>(
 
     out.push({
       ...p,
-      title: promoted.title,
+      id: promoted.id,
+      title: p.title,
       dimensions: promoted.dimensions ?? p.dimensions,
       stockedQuantity: promoted.stockedQuantity ?? p.stockedQuantity,
       images,
       primaryImage: images[0] ?? null,
       imageCount: images.length,
-      variants: rest,
+      variants: survivors.map((v) => ({ ...v, isLead: v.id === promoted.id })),
     });
   }
   return out;
