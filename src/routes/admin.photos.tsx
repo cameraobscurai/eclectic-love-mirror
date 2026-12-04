@@ -245,6 +245,11 @@ function PhotosManager() {
   // without a manual refresh.
   const [reloadKey, setReloadKey] = useState(0);
   useEffect(() => {
+    const refresh = () => setReloadKey((n) => n + 1);
+    window.addEventListener("hive:catalog-invalidated", refresh);
+    return () => window.removeEventListener("hive:catalog-invalidated", refresh);
+  }, []);
+  useEffect(() => {
     let alive = true;
     // The public catalog drops hidden pieces before it returns. On an audit
     // screen that is the wrong default — a hidden piece looked deleted. Pull
@@ -513,7 +518,7 @@ function CategoryGrid({
     } catch (e) {
       setErr((e as Error).message);
     }
-  }, []);
+  }, [setEditId]);
 
   const [saveState, setSaveState] = useState<"idle" | "pending" | "syncing" | "synced" | "error">(
     "idle",
