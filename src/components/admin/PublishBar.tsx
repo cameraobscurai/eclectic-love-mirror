@@ -35,7 +35,7 @@ export function PublishBar() {
     try {
       const s = await getPublishStatus();
       setCount(s.pending);
-      if (s.pending > 0) setPending(true);
+      setPending(s.pending > 0 || isPublishPending());
     } catch {
       /* status is advisory — never block the button on it */
     }
@@ -59,8 +59,8 @@ export function PublishBar() {
       const res = await publishFn();
       invalidateCollectionCatalog();
       clearPublishPending();
-      setCount(0);
-      toast.success(`PUBLISHED · ${res.count} PRODUCTS LIVE · THE SITE NOW MATCHES THE ADMIN`, {
+      await refresh();
+      toast.success(`PUBLISHED · ${res.count} INVENTORY RECORDS`, {
         id,
       });
     } catch (e) {
@@ -68,7 +68,7 @@ export function PublishBar() {
     } finally {
       setBusy(false);
     }
-  }, [publishFn]);
+  }, [publishFn, refresh]);
 
   return (
     <button
