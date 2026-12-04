@@ -331,6 +331,13 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
   const chips = configurableVariants(product);
   const selected = resolveVariant(product, v);
 
+  // A family with no option axis gets no chips, so `selected` is null and every
+  // read below would fall back to the family's lead row — one piece's
+  // dimensions and stock shown as if they were the whole family's. Keep the
+  // pieces listed separately instead of collapsing them onto the lead.
+  const familyPieces =
+    !selected && (product.variants?.length ?? 0) > 1 ? product.variants! : null;
+
   // Same inquiry tray every other product surface writes to (QuickView,
   // ShopTheLookRail, StudioBrowser, /compose). The PDP used to dead-end at
   // /contact and drop the item id — that was the conversion leak.
@@ -339,7 +346,11 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
 
   // Measurement zone: the stage is the largest frame on the site, so it gets
   // the same architectural rules QuickView has had all along.
-  const dims = parseDimensionsInches(selected?.dimensions ?? product.dimensions);
+  // The rulers measure one object. With no selection there is no single object,
+  // so the stage renders without them rather than measuring the lead piece.
+  const dims = familyPieces
+    ? null
+    : parseDimensionsInches(selected?.dimensions ?? product.dimensions);
 
   // `stockedQuantity` is a label ("2 available"). Pull the leading count so
   // the rail can show pips without inventing a new field.
@@ -456,15 +467,49 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
             <div className="border-t border-foreground/10 pt-8 space-y-8">
               {/* Specs on one row — no 2-col grid with a hole in it. */}
               <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
-                {(selected?.dimensions ?? product.dimensions) && (
+                {familyPieces ? (
                   <div>
                     <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
-                      Dimensions
+                      Pieces
                     </span>
-                    <p className="text-sm leading-relaxed tabular-nums">
-                      {selected?.dimensions ?? product.dimensions}
+                    <div className="space-y-3">
+                      {familyPieces.map((v) => {
+                        const name = (v.title ?? "").trim() || (v.label ?? "").trim();
+                        const d = (v.dimensions ?? "").trim();
+                        const q = (v.stockedQuantity ?? "").trim();
+                        if (!name && !d && !q) return null;
+                        return (
+                          <div key={v.id}>
+                            {name && (
+                              <span className="block text-xs leading-relaxed text-foreground/70 mb-1">
+                                {name}
+                              </span>
+                            )}
+                            {(d || q) && (
+                              <p className="text-sm leading-relaxed tabular-nums">
+                                {[d, q].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-3 text-xs leading-relaxed text-foreground/60">
+                      We confirm what&rsquo;s free for your date when you send the inquiry —
+                      nothing here is held until then.
                     </p>
                   </div>
+                ) : (
+                  (selected?.dimensions ?? product.dimensions) && (
+                    <div>
+                      <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
+                        Dimensions
+                      </span>
+                      <p className="text-sm leading-relaxed tabular-nums">
+                        {selected?.dimensions ?? product.dimensions}
+                      </p>
+                    </div>
+                  )
                 )}
                 {(swatches.length > 0 || colorLine) && (
                   <div>
@@ -491,8 +536,10 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
               </div>
 
               {/* Archive count — honest about what stock means. No holds, no
-                  scheduling system implied. */}
-              {(stockCount || stockLabel || product.isCustomOrder) && (
+                  scheduling system implied. Skipped for a family with no
+                  selection: its count belongs to the lead row, and each
+                  piece's own stock is already listed under Pieces. */}
+              {!familyPieces && (stockCount || stockLabel || product.isCustomOrder) && (
                 <div>
                   <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                     In the archive
