@@ -394,7 +394,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
           // site until someone re-ran scripts/bake-catalog.mjs. That is the
           // "I saved it and the site didn't change" report. Overlay wins when
           // the row has a value; baked stays the fallback.
-          title: live?.title ?? p.title,
+          title: hasFamily ? (live?.family_title?.trim() || p.title) : (live?.title ?? p.title),
           description: live?.description ?? p.description ?? null,
           dimensions: live?.dimensions_raw ?? p.dimensions ?? null,
           stockedQuantity: stockText(live, p.stockedQuantity ?? null),
@@ -408,7 +408,8 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
           variants: variantsOut,
           // Axis override: turning a family on in /admin/variants must reach the
           // site at Publish, not only at the next bake.
-          optionName: live?.family_option_name ?? p.optionName ?? null,
+          optionName:
+            live?.family_option_name !== undefined ? live.family_option_name : (p.optionName ?? null),
           ownerSubcategory: live?.subcategory_slug ?? p.ownerSubcategory ?? null,
         };
       })
@@ -544,6 +545,7 @@ type LiveOverlayRow = {
    *  the next bake — option_name lives on product_families, which the baked
    *  catalog only reads at bake time. */
   family_option_name?: string | null;
+  family_title?: string | null;
   /** Epoch seconds of the row's last edit, carried by overlays published
    *  after 2026-08-12. Wins over the bake-time `imagesVersion` so a photo
    *  re-uploaded at the SAME storage URL busts CDN cache immediately. */
@@ -617,11 +619,11 @@ async function fetchLiveOverlay(): Promise<{
     // Family axes (85 rows). product_families is public-readable for exactly
     // this: option_name is display metadata, and without it the fallback path
     // would leave every configurator dark until the next Publish.
-    const famAxis = new Map<string, string | null>();
+    const famAxis = new Map<string, { title: string; option_name: string | null }>();
     try {
-      const { data: fams } = await supabase.from("product_families").select("id, option_name");
-      for (const f of (fams ?? []) as Array<{ id: string; option_name: string | null }>) {
-        famAxis.set(f.id, f.option_name ?? null);
+      const { data: fams } = await supabase.from("product_families").select("id, title, option_name");
+      for (const f of fams ?? []) {
+        famAxis.set(f.id, f);
       }
     } catch {
       /* non-fatal: baked optionName stays the fallback */
@@ -660,7 +662,8 @@ async function fetchLiveOverlay(): Promise<{
             category_slug: row.category_slug ?? null,
             variant_cover_url: row.variant_cover_url ?? null,
             variant_label: row.variant_label ?? null,
-            family_option_name: row.family_id ? (famAxis.get(row.family_id) ?? null) : null,
+            family_title: row.family_id ? (famAxis.get(row.family_id)?.title ?? null) : null,
+            family_option_name: row.family_id ? (famAxis.get(row.family_id)?.option_name ?? null) : null,
             images_version: row.updated_at
               ? Math.floor(new Date(row.updated_at).getTime() / 1000)
               : null,
