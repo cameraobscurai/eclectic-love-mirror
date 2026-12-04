@@ -332,7 +332,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
   const chips = configurableVariants(product);
   const usesDeclaredAxis = Boolean(product.optionName) && chips.length === members.length;
   const explicit = members.find((member) => String(member.id) === v);
-  const legacy = v ? chips.filter((member) => variantKey(member) === v) : [];
+  const legacy = v && product.optionName ? members.filter((member) => variantKey(member) === v) : [];
   const selected =
     explicit ??
     (legacy.length === 1 ? legacy[0] : null) ??
@@ -340,6 +340,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
     (!v && usesDeclaredAxis ? resolveVariant(product, undefined) : null);
   const requiresSelection = members.length > 1 && !selected;
   const dimensions = selected ? selected.dimensions : requiresSelection ? null : product.dimensions;
+  const description = selected ? selected.description : requiresSelection ? null : product.description;
 
   // Same inquiry tray every other product surface writes to (QuickView,
   // ShopTheLookRail, StudioBrowser, /compose). The PDP used to dead-end at
@@ -537,13 +538,13 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                 </div>
               )}
 
-              {!selected && !requiresSelection && product.description && (
+              {description && (
                 <div>
                   <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                     Notes
                   </span>
                   <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/80">
-                    {product.description}
+                    {description}
                   </p>
                 </div>
               )}
