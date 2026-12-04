@@ -84,6 +84,8 @@ export interface CollectionProduct {
   }>;
   /** Configurator axis name ("Size", "Base"). Null = configurator off. */
   optionName?: string | null;
+  /** Declared family identity from the bake; independent of the lead RMS row. */
+  familyId?: string | null;
   /** AI-tagged primary material color, hex (e.g. "#8b6f4a"). Null when untagged. */
   colorHex?: string | null;
   /** Secondary dominant hex for patterned/multi-color items. */
@@ -150,6 +152,7 @@ interface RawCatalog extends CatalogPayload {
 let cached: CatalogPayload | null = null;
 let loadPromise: Promise<CatalogPayload> | null = null;
 let cachedAt = 0;
+let cacheGeneration = 0;
 
 /**
  * How long a merged catalog (baked JSON + published overlay) may be reused.
@@ -243,6 +246,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
     loadPromise = null;
   }
   if (loadPromise) return loadPromise;
+  const generation = cacheGeneration;
   loadPromise = (async () => {
     const base = await getCollectionCatalogBase();
 
@@ -251,6 +255,30 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
     // without re-baking the JSON snapshot. Keyed by rms_id since baked
     // products may use the RMS id as their primary id.
     const { map: overlay, deleted } = await fetchLiveOverlay();
+    const merged = mergeCollectionCatalog(base, overlay, deleted);
+    if (generation === cacheGeneration) {
+      cached = merged;
+      cachedAt = Date.now();
+    }
+    return merged;
+  })();
+  return loadPromise;
+}
+
+/** Pure catalog projection for regression tests; never reads or writes storage. */
+export function mergeCollectionCatalog(
+  base: CatalogPayload,
+  overlay: ReadonlyMap<string, LiveOverlayRow>,
+  deleted: ReadonlySet<string>,
+): CatalogPayload {
+    const byFamily = new Map<string, Array<[string, LiveOverlayRow]>>();
+    for (const [id, row] of overlay) {
+      if (!row.family_id) continue;
+      const rows = byFamily.get(row.family_id) ?? [];
+      rows.push([id, row]);
+      byFamily.set(row.family_id, rows);
+    }
+    const known = new Set<string>();
 
     // Filename-level identity so the same photo under a different signed /
     // versioned URL is not duplicated inside a family tile.
@@ -265,9 +293,45 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
 
     const products = base.products
       .map((p) => {
-        const live = overlay.get(p.id);
-        const members = p.variants ?? [];
-        const hasFamily = members.length > 0;
+        const bakedMembers = p.variants ?? [];
+        const hasFamily = bakedMembers.length > 0 || Boolean(p.familyId);
+        const familyRows = p.familyId ? (byFamily.get(p.familyId) ?? []) : [];
+        const familyMeta = familyRows[0]?.[1];
+        const candidateMembers = new Map(bakedMembers.map((v) => [v.id, v]));
+        for (const [id, row] of familyRows) {
+          if (!candidateMembers.has(id)) {
+            candidateMembers.set(id, {
+              id,
+              title: row.title ?? id,
+              dimensions: row.dimensions_raw ?? null,
+              stockedQuantity: stockText(row),
+              imageUrl: null,
+              label: row.variant_label ?? null,
+            });
+          }
+        }
+        const members = [...candidateMembers.values()]
+          .filter((v) => {
+            const row = overlay.get(v.id);
+            const moved = p.familyId && row?.family_id !== undefined && row.family_id !== p.familyId;
+            return !moved && !deleted.has(v.id) && row?.public_ready !== false;
+          })
+          .sort((a, b) =>
+            (overlay.get(a.id)?.family_position ?? Number.MAX_SAFE_INTEGER) -
+            (overlay.get(b.id)?.family_position ?? Number.MAX_SAFE_INTEGER),
+          );
+        if (hasFamily) {
+          for (const m of members) known.add(m.id);
+        } else {
+          known.add(p.id);
+        }
+        const desiredLead = familyMeta?.family_lead_rms_id ?? p.id;
+        const effectiveLead = members.find((v) => v.id === desiredLead)
+          ?? members.find((v) => v.id === p.id)
+          ?? members[0];
+        const leadId = hasFamily ? (effectiveLead?.id ?? p.id) : p.id;
+        const live = overlay.get(leadId);
+        const familyTitle = familyMeta?.family_title ?? live?.family_title;
         if (!live && !hasFamily) return p;
         const eo =
           live?.editorial_order !== undefined && live?.editorial_order !== null
@@ -297,7 +361,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
         // by a variant row) first, then each member's live images in order.
         let variantsOut = members;
         if (hasFamily) {
-          const memberIds = [p.id, ...members.map((v) => v.id)];
+          const memberIds = members.map((v) => v.id);
           const liveMemberUrls: string[] = [];
           let anyLive = false;
           for (const id of memberIds) {
@@ -307,18 +371,19 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
             for (const u of row.images) liveMemberUrls.push(u);
           }
           if (anyLive) {
-            const leadRow = overlay.get(p.id);
+            const leadRow = overlay.get(leadId);
             baseImages = mergeFamilyImages(
               {
                 leadImages: Array.isArray(leadRow?.images) ? leadRow.images : [],
                 bakedImages: p.images,
                 memberImages: liveMemberUrls,
-                variantCoverUrls: members.map((v) => v.imageUrl ?? ""),
+                variantCoverUrls: [...candidateMembers.values()].map((v) => v.imageUrl ?? ""),
               },
               { leadCoverWins: true },
             );
 
-            variantsOut = members.map((v) => {
+          }
+          variantsOut = members.map((v) => {
               const row = overlay.get(v.id);
               const rowImages = Array.isArray(row?.images) ? row.images : [];
               // PINNED beats convention. The pointer is only honoured while the
@@ -333,12 +398,18 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
                 title: row?.title ?? v.title,
                 dimensions: row?.dimensions_raw ?? v.dimensions,
                 stockedQuantity: stockText(row, v.stockedQuantity),
-                imageUrl: pinned ?? rowImages[0] ?? v.imageUrl ?? null,
-                label: row?.variant_label ?? v.label ?? null,
+                imageUrl: (() => {
+                  const match = v.imageUrl
+                    ? rowImages.find((u) => imageKey(u) === imageKey(v.imageUrl!))
+                    : undefined;
+                  const url = pinned ?? match ?? rowImages[0] ?? v.imageUrl ?? null;
+                  return url ? bustUrl(url, row?.images_version ?? p.imagesVersion ?? 0) : null;
+                })(),
+                label: row?.variant_label !== undefined ? row.variant_label : (v.label ?? null),
                 pinned: !!pinned,
+                isLead: v.id === leadId,
               };
             });
-          }
         }
 
         // Owner-approved family cover: the Luna joint two-chair cutout lives on
@@ -381,6 +452,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
         const images = v ? bustImages(baseImages, v) : baseImages;
         return {
           ...p,
+          id: leadId,
           editorialOrder: eo,
           cardBackgroundUrl: live?.card_background_url ?? p.cardBackgroundUrl ?? null,
           coverFocalX: live?.cover_focal_x ?? p.coverFocalX ?? null,
@@ -394,14 +466,16 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
           // site until someone re-ran scripts/bake-catalog.mjs. That is the
           // "I saved it and the site didn't change" report. Overlay wins when
           // the row has a value; baked stays the fallback.
-          title: hasFamily ? (live?.family_title?.trim() || p.title) : (live?.title ?? p.title),
+          title: hasFamily ? (familyTitle?.trim() || p.title) : (live?.title ?? p.title),
           description: live?.description ?? p.description ?? null,
-          dimensions: live?.dimensions_raw ?? p.dimensions ?? null,
-          stockedQuantity: stockText(live, p.stockedQuantity ?? null),
+          dimensions: live?.dimensions_raw !== undefined
+            ? live.dimensions_raw
+            : (effectiveLead?.dimensions ?? p.dimensions ?? null),
+          stockedQuantity: stockText(live, effectiveLead?.stockedQuantity ?? p.stockedQuantity ?? null),
           // Hiding a piece has to reach the public site too; the baked filter
           // runs before this merge, so without an override an unpublish only
           // took effect at the next bake. Filtered immediately below.
-          publicReady: live?.public_ready ?? p.publicReady,
+          publicReady: hasFamily ? members.length > 0 : (live?.public_ready ?? p.publicReady),
           images,
           primaryImage: images[0] ?? null,
           imageCount: images.length,
@@ -409,7 +483,11 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
           // Axis override: turning a family on in /admin/variants must reach the
           // site at Publish, not only at the next bake.
           optionName:
-            live?.family_option_name !== undefined ? live.family_option_name : (p.optionName ?? null),
+            familyMeta?.family_option_name !== undefined
+              ? familyMeta.family_option_name
+              : live?.family_option_name !== undefined
+                ? live.family_option_name
+                : (p.optionName ?? null),
           ownerSubcategory: live?.subcategory_slug ?? p.ownerSubcategory ?? null,
         };
       })
@@ -421,12 +499,6 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
     // "known" must also cover variant rows folded into family tiles at bake
     // time — they are public-ready with images, so without this they would
     // reappear as duplicate standalone tiles.
-    const known = new Set<string>();
-    for (const p of base.products) {
-      known.add(p.id);
-      for (const v of p.variants ?? []) known.add(v.id);
-    }
-
     const additions: CollectionProduct[] = [];
     for (const [rmsId, live] of overlay) {
       if (known.has(rmsId)) continue;
@@ -487,11 +559,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
     // variants[], and a tombstoned lead promotes its next surviving sibling.
     const live = applyTombstones(all, deleted);
 
-    cached = { products: live, facets, total: live.length };
-    cachedAt = Date.now();
-    return cached;
-  })();
-  return loadPromise;
+    return { products: live, facets, total: live.length };
 }
 
 /** Stock text for a tile/PDP. The owner types a plain number in the admin;
@@ -508,13 +576,13 @@ export function stockText(
     const bare = row.quantity_label.trim();
     return /^\d+$/.test(bare) ? `${Number(bare)} available` : bare;
   }
-  if (typeof row.quantity === "number" && row.quantity > 0) {
+  if (typeof row.quantity === "number" && row.quantity >= 0) {
     return `${row.quantity} available`;
   }
   return fallback;
 }
 
-type LiveOverlayRow = {
+export type LiveOverlayRow = {
   editorial_order: number | null;
   images: string[] | null;
   card_background_url: string | null;
@@ -546,6 +614,9 @@ type LiveOverlayRow = {
    *  catalog only reads at bake time. */
   family_option_name?: string | null;
   family_title?: string | null;
+  family_id?: string | null;
+  family_lead_rms_id?: string | null;
+  family_position?: number | null;
   /** Epoch seconds of the row's last edit, carried by overlays published
    *  after 2026-08-12. Wins over the bake-time `imagesVersion` so a photo
    *  re-uploaded at the SAME storage URL busts CDN cache immediately. */
@@ -565,9 +636,8 @@ async function fetchLiveOverlay(): Promise<{
   // by /admin/photos → Publish. One JSON fetch, CDN-cacheable, no pagination.
   // Cache "snapshot missing" in sessionStorage so we don't spam 400s on
   // every route change until an admin clicks Publish for the first time.
-  const MISSING_KEY = "eh:overlay-missing";
-  const missing =
-    typeof sessionStorage !== "undefined" && sessionStorage.getItem(MISSING_KEY) === "1";
+  // Always retry the manifest; a successful publish may have happened since a prior miss.
+  const missing = false;
   if (!missing) {
     try {
       const base = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
@@ -600,8 +670,6 @@ async function fetchLiveOverlay(): Promise<{
               }
             }
           }
-        } else if (typeof sessionStorage !== "undefined") {
-          sessionStorage.setItem(MISSING_KEY, "1");
         }
       }
     } catch {
@@ -619,9 +687,9 @@ async function fetchLiveOverlay(): Promise<{
     // Family axes (85 rows). product_families is public-readable for exactly
     // this: option_name is display metadata, and without it the fallback path
     // would leave every configurator dark until the next Publish.
-    const famAxis = new Map<string, { title: string; option_name: string | null }>();
+    const famAxis = new Map<string, { title: string; option_name: string | null; lead_rms_id: string | null }>();
     try {
-      const { data: fams } = await supabase.from("product_families").select("id, title, option_name");
+      const { data: fams } = await supabase.from("product_families").select("id, title, option_name, lead_rms_id");
       for (const f of fams ?? []) {
         famAxis.set(f.id, f);
       }
@@ -633,7 +701,7 @@ async function fetchLiveOverlay(): Promise<{
       const { data, error } = await supabase
         .from("inventory_items")
         .select(
-          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, updated_at",
+          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, updated_at",
         )
         .range(from, from + PAGE - 1);
       if (error) throw error;
@@ -662,8 +730,11 @@ async function fetchLiveOverlay(): Promise<{
             category_slug: row.category_slug ?? null,
             variant_cover_url: row.variant_cover_url ?? null,
             variant_label: row.variant_label ?? null,
+            family_id: row.family_id ?? null,
+            family_position: row.family_position ?? null,
+            family_lead_rms_id: row.family_id ? (famAxis.get(row.family_id)?.lead_rms_id ?? null) : null,
             family_title: row.family_id ? (famAxis.get(row.family_id)?.title ?? null) : null,
-            family_option_name: row.family_id ? (famAxis.get(row.family_id)?.option_name ?? null) : null,
+            family_option_name: row.family_id ? famAxis.get(row.family_id)?.option_name : null,
             images_version: row.updated_at
               ? Math.floor(new Date(row.updated_at).getTime() / 1000)
               : null,
@@ -688,6 +759,7 @@ async function fetchLiveOverlay(): Promise<{
 /** Drop the in-memory cache so the next getCollectionCatalog() call re-fetches
  *  the editorial_order overlay. Used by /admin/photos after a reorder save. */
 export function invalidateCollectionCatalog(): void {
+  cacheGeneration += 1;
   cached = null;
   cachedAt = 0;
   loadPromise = null;
