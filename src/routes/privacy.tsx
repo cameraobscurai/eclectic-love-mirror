@@ -23,6 +23,8 @@ export const Route = createFileRoute("/privacy")({
           "How Eclectic Hive collects, uses, and protects information submitted through this website.",
       },
       { property: "og:url", content: "https://eclectichive.com/privacy" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [{ rel: "canonical", href: "https://eclectichive.com/privacy" }],
   }),

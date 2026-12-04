@@ -160,8 +160,13 @@ export function CategoryTonalGrid({ groups, onSelectCategory }: CategoryTonalGri
           gap: 0;
           padding: 0;
         }
-        [data-tonal-grid] > button {
+        [data-tonal-grid] > [role="listitem"] {
           min-height: 0;
+          height: 100%;
+        }
+        [data-tonal-grid] > [role="listitem"] > button {
+          display: block;
+          width: 100%;
           height: 100%;
         }
 
@@ -177,7 +182,7 @@ export function CategoryTonalGrid({ groups, onSelectCategory }: CategoryTonalGri
             gap: 0;
             background: var(--paper);
           }
-          [data-tonal-grid] > button { aspect-ratio: 1 / 1; height: auto; }
+          [data-tonal-grid] > [role="listitem"] { aspect-ratio: 1 / 1; height: auto; }
         }
       `}</style>
 
@@ -230,9 +235,9 @@ function TonalCell({
   return (
     // Fills its grid cell. Image absolute-fits; label absolute bottom-left
     // so the silhouette gets the full cell area for presence.
+    <div role="listitem" className="min-w-0">
     <button
       type="button"
-      role="listitem"
       onClick={() => onSelectCategory(id)}
       aria-label={label}
       className="group relative min-w-0 overflow-hidden text-left transition-colors duration-300 ease-out focus:outline-none focus-visible:ring-1 focus-visible:ring-charcoal/35 focus-visible:ring-inset"
@@ -297,5 +302,6 @@ function TonalCell({
         {label}
       </span>
     </button>
+    </div>
   );
 }

@@ -58,16 +58,8 @@ export const Route = createFileRoute("/contact")({
       { property: "og:title", content: "Inquire — Eclectic Hive, Denver" },
       { property: "og:description", content: `Denver event design + rentals · ${SUPPORT_EMAIL}` },
       { property: "og:url", content: "https://eclectichive.com/contact" },
-      {
-        property: "og:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [{ rel: "canonical", href: "https://eclectichive.com/contact" }],
   }),
@@ -446,6 +438,8 @@ function ContactPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       className="min-h-screen bg-cream text-charcoal pb-24 lg:pb-32"
       style={{
         paddingTop: "calc(var(--nav-h) + clamp(1.5rem, 3vw, 2rem))",

@@ -38,12 +38,16 @@ export const Route = createFileRoute("/compose")({
           "Guest count in, lounge composition out. A working sketchpad that respects live stock.",
       },
       { property: "og:title", content: "Compose — Eclectic Hive" },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/compose" },
+      { name: "twitter:card", content: "summary_large_image" },
       {
         property: "og:description",
         content:
           "Guest count in, lounge composition out. A working sketchpad that respects live stock.",
       },
     ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/compose" }],
   }),
   component: ComposePage,
 });

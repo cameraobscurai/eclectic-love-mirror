@@ -29,6 +29,8 @@ export const Route = createFileRoute("/careers")({
           "Join Eclectic Hive. Open roles in fabricator & set design and project management for events in Denver, Colorado.",
       },
       { property: "og:url", content: "https://eclectichive.com/careers" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [{ rel: "canonical", href: "https://eclectichive.com/careers" }],
   }),

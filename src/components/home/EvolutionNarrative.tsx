@@ -125,11 +125,20 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
   const [metrics, setMetrics] = useState({ scrolledVh: 0, travelVh: 1 });
   const [stepVh, setStepVh] = useState(STEP_VH_DESKTOP);
   const [mounted, setMounted] = useState(false);
+  const [reduced, setReduced] = useState(false);
   // Max font-size (px) the poem can use without overflowing the available
   // area between the eyebrow rule and the footer links. Measured live so
   // the manifesto stays fluid on any viewport — never clips behind cards.
   const [poemMaxPx, setPoemMaxPx] = useState(20);
   const lastRef = useRef({ scrolledVh: 0, travelVh: 1 });
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -241,7 +250,7 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
   const readVh = Math.max(travelVh - ENTER_VH - CONTINUE_VH, 1);
 
   // ── ENTER ────────────────────────────────────────────────────────────
-  const enterT = smooth(scrolledVh / ENTER_VH);
+  const enterT = reduced ? 1 : smooth(scrolledVh / ENTER_VH);
   // Floor the block opacity so the manifesto is *present* (dim) before it
   // fully resolves — no more empty white pre-roll between filmstrip and copy.
   const blockOpacity = 0.6 + 0.4 * enterT;
@@ -255,7 +264,7 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
   // line you're actively reading.
   const READ_LOOKAHEAD = isMobile ? 1.1 : 0.7 + 0.6 * tallBias;
   const readT = clamp01((scrolledVh - ENTER_VH) / readVh);
-  const reveal = readT * total + READ_LOOKAHEAD;
+  const reveal = reduced ? total + WINDOW : readT * total + READ_LOOKAHEAD;
 
   // ── CONTINUE: footer is static ──────────────────────────────────────
   // The footer (DestinationStack) used to rise in over the closing

@@ -6,7 +6,19 @@ import { TEMPLATES } from "@/lib/email-templates/registry";
 
 export const Route = createFileRoute("/email-preview")({
   ssr: false,
-  head: () => ({ meta: [{ title: "Email preview" }, { name: "robots", content: "noindex" }] }),
+  head: () => ({
+    meta: [
+      { title: "Email Preview — Eclectic Hive" },
+      { name: "description", content: "Preview Eclectic Hive email templates." },
+      { property: "og:title", content: "Email Preview — Eclectic Hive" },
+      { property: "og:description", content: "Preview Eclectic Hive email templates." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/email-preview" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "robots", content: "noindex" },
+    ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/email-preview" }],
+  }),
   component: EmailPreview,
 });
 

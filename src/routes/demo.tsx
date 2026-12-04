@@ -24,9 +24,11 @@ export const Route = createFileRoute("/demo")({
         content: "Five-minute review of the shipped Tier 1 fixes.",
       },
       { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/demo" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex, nofollow" },
     ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/demo" }],
   }),
   component: DemoPage,
 });

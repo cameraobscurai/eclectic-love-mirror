@@ -23,6 +23,7 @@ export function SequentialHeroVideo() {
   // the hydration diff.
   const [mounted, setMounted] = useState(false);
   const [reduced, setReduced] = useState(false);
+  const [visible, setVisible] = useState(false);
   const current = HERO_CLIPS[index];
   const next = HERO_CLIPS[(index + 1) % HERO_CLIPS.length];
 
@@ -38,7 +39,15 @@ export function SequentialHeroVideo() {
   }, []);
 
   useEffect(() => {
-    if (!mounted || reduced) return;
+    const mq = window.matchMedia("(max-width: 767px)");
+    const update = () => setVisible(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted || reduced || !visible) return;
     const v = videoRef.current;
     if (!v) return;
 
@@ -86,7 +95,7 @@ export function SequentialHeroVideo() {
       v.removeEventListener("canplay", markReadyAndPlay);
       v.removeEventListener("playing", markReadyAndPlay);
     };
-  }, [index, muted, mounted]);
+  }, [index, muted, mounted, reduced, visible]);
 
   const toggleSound = () => {
     const v = videoRef.current;
@@ -114,7 +123,7 @@ export function SequentialHeroVideo() {
         />
       </div>
 
-      {mounted && !reduced && (
+      {mounted && visible && !reduced && (
         <video
           ref={videoRef}
           key={current.id}
@@ -178,7 +187,7 @@ export function SequentialHeroVideo() {
 
       {/* Preload the next clip only after mount, so React 19 doesn't hoist
           the <link> into <head> during SSR and cause a hydration diff. */}
-      {mounted && !reduced && <link rel="prefetch" as="video" href={next.src?.mp4} />}
+      {mounted && visible && !reduced && <link rel="prefetch" as="video" href={next.src?.mp4} />}
     </div>
   );
 }

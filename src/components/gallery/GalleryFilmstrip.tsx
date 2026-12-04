@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { GalleryProject } from "@/content/gallery-projects";
 import { GalleryProjectCard } from "./GalleryProjectCard";
+import { useReducedMotion } from "framer-motion";
 
 interface GalleryFilmstripProps {
   projects: GalleryProject[];
@@ -10,6 +11,7 @@ interface GalleryFilmstripProps {
 }
 
 export function GalleryFilmstrip({ projects, onOpen, onActiveChange }: GalleryFilmstripProps) {
+  const reduced = useReducedMotion();
   const scrollerRef = useRef<HTMLUListElement | null>(null);
   const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -73,12 +75,12 @@ export function GalleryFilmstrip({ projects, onOpen, onActiveChange }: GalleryFi
       const dir = i >= clamped ? 1 : -1;
       scroller.scrollTo({
         left: Math.max(0, Math.min(max, scroller.scrollLeft + dir * step)),
-        behavior: "smooth",
+        behavior: reduced ? "instant" : "smooth",
       });
       return;
     }
-    scroller.scrollTo({ left: target, behavior: "smooth" });
-  }, []);
+    scroller.scrollTo({ left: target, behavior: reduced ? "instant" : "smooth" });
+  }, [reduced]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
     if (e.key === "ArrowRight") {
@@ -101,7 +103,7 @@ export function GalleryFilmstrip({ projects, onOpen, onActiveChange }: GalleryFi
           ref={scrollerRef}
           tabIndex={0}
           onKeyDown={onKeyDown}
-          className="flex gap-5 lg:gap-10 overflow-x-auto snap-x snap-mandatory scroll-smooth px-6 lg:px-12 pb-4 scrollbar-slim focus:outline-none"
+          className="flex gap-5 lg:gap-10 overflow-x-auto snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto px-6 lg:px-12 pb-4 scrollbar-slim focus:outline-none focus-visible:ring-1 focus-visible:ring-cream"
         >
           {projects.map((p, i) => (
             <GalleryProjectCard

@@ -14,6 +14,11 @@ export const Route = createFileRoute("/stylebrief/$token")({
             : "Your Style Brief · Eclectic Hive",
         },
         { name: "robots", content: "noindex, nofollow" },
+        { name: "description", content: "Your private style brief from Eclectic Hive." },
+        { property: "og:title", content: "Your Style Brief · Eclectic Hive" },
+        { property: "og:description", content: "Your private style brief from Eclectic Hive." },
+        { property: "og:type", content: "website" },
+        { name: "twitter:card", content: "summary_large_image" },
         { name: "referrer", content: "no-referrer" },
       ],
     };

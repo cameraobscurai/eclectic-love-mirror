@@ -24,6 +24,8 @@ function findStatic(slug: string) {
 type Search = { plate?: number };
 
 export const Route = createFileRoute("/gallery_/$slug")({
+  // Both render paths share the not-found view; keep them in the same chunk.
+  codeSplitGroupings: [["component", "notFoundComponent"]],
   validateSearch: (search: Record<string, unknown>): Search => {
     const raw = Number(search.plate);
     return Number.isFinite(raw) && raw > 0 ? { plate: Math.floor(raw) } : {};

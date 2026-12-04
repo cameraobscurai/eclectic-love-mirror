@@ -139,15 +139,15 @@ export const Route = createFileRoute("/collection")({
           "600+ pieces of curated event furniture, lighting, and tableware available for rental in Denver and beyond.",
       },
       { property: "og:url", content: "https://eclectichive.com/collection" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       {
         property: "og:image",
-        content:
-          "https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/squarespace-mirror/inventory/3146/f0aaf4ee6c705ee2.png",
+        content: `https://eclectichive.com${hiveSignatureHeroSquare.img.src}`,
       },
       {
         name: "twitter:image",
-        content:
-          "https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/squarespace-mirror/inventory/3146/f0aaf4ee6c705ee2.png",
+        content: `https://eclectichive.com${hiveSignatureHeroSquare.img.src}`,
       },
     ],
     // Note: previously we preloaded CATEGORY_COVERS here. That preload now
@@ -802,6 +802,8 @@ function CollectionPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       data-collection-main
       data-collection-overview={showOverview ? "" : undefined}
       className={

@@ -7,8 +7,15 @@ export const Route = createFileRoute("/stylebrief/thanks")({
   head: () => ({
     meta: [
       { title: "Brief Received · Studio — Eclectic Hive" },
+      { name: "description", content: "Your style brief has been received by Eclectic Hive." },
+      { property: "og:title", content: "Brief Received · Studio — Eclectic Hive" },
+      { property: "og:description", content: "Your style brief has been received by Eclectic Hive." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/stylebrief/thanks" },
+      { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex, nofollow" },
     ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/stylebrief/thanks" }],
   }),
   component: ThanksPage,
 });

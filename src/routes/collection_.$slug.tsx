@@ -24,7 +24,6 @@ import {
 } from "@tanstack/react-router";
 import { type CollectionProduct } from "@/lib/phase3-catalog";
 import { getPdpProduct, getParentFallbackImage } from "@/lib/pdp.functions";
-import { Navigation } from "@/components/navigation";
 import {
   PARENT_LABELS,
   PARENT_SUBS,
@@ -221,10 +220,12 @@ export const Route = createFileRoute("/collection_/$slug")({
     // a purchasable offer or a price the customer cannot obtain here.
     const jsonLd = {
       "@context": "https://schema.org",
-      "@type": "ItemPage",
+      "@type": "Product",
       name: product.title,
       description: desc,
       url,
+      sku: product.id,
+      brand: { "@type": "Brand", name: "Eclectic Hive" },
       ...(img ? { image: img } : {}),
     };
 
@@ -236,6 +237,7 @@ export const Route = createFileRoute("/collection_/$slug")({
         { property: "og:description", content: desc.slice(0, 300) },
         { property: "og:url", content: url },
         { property: "og:type", content: "product" },
+        { name: "twitter:card", content: "summary_large_image" },
         ...(img
           ? [
               { property: "og:image", content: img },
@@ -255,8 +257,7 @@ export const Route = createFileRoute("/collection_/$slug")({
   errorComponent: ({ error }) => <ErrorComponent error={error} />,
   notFoundComponent: () => (
     <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="mx-auto max-w-3xl px-6 py-32 text-center">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-6 py-32 text-center">
         <h1 className="font-display text-3xl tracking-wide uppercase mb-4">Piece Not Found</h1>
         <p className="text-sm tracking-widest uppercase text-muted-foreground mb-8">
           This item may have been retired or renamed.
@@ -287,7 +288,7 @@ function ParentLandingPage({ parent }: { parent: ParentId }) {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <main id="main-content" className="mx-auto max-w-4xl px-6 py-32 text-center">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-4xl px-6 py-32 text-center">
         <p className="text-[10px] tracking-[0.3em] uppercase text-muted-foreground mb-6">
           The Collection
         </p>
@@ -336,7 +337,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
   // dimensions and stock shown as if they were the whole family's. Keep the
   // pieces listed separately instead of collapsing them onto the lead.
   const familyPieces =
-    !selected && (product.variants?.length ?? 0) > 1 ? product.variants! : null;
+    !selected && product.variants && product.variants.length > 1 ? product.variants : null;
 
   // Same inquiry tray every other product surface writes to (QuickView,
   // ShopTheLookRail, StudioBrowser, /compose). The PDP used to dead-end at
@@ -368,9 +369,8 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="mx-auto max-w-7xl px-6 lg:px-12 pt-28 pb-24">
-        <nav className="text-[10px] tracking-[0.25em] uppercase text-muted-foreground mb-10 flex items-center gap-4 flex-wrap">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-6 lg:px-12 pt-28 pb-24">
+        <nav aria-label="Breadcrumb" className="text-[10px] tracking-[0.25em] uppercase text-muted-foreground mb-10 flex items-center gap-4 flex-wrap">
           <button
             type="button"
             onClick={() => {

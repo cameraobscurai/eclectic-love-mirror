@@ -15,6 +15,7 @@ import { NormalizedProductImage } from "./NormalizedProductImage";
 import { resolveProductFit } from "./productFit";
 import { glassBand, glassBandLightNoBottom, glassBandLightNoTop } from "@/lib/glass";
 import { analytics } from "@/lib/analytics";
+import { quickViewSpecs } from "@/lib/quick-view-specs";
 
 interface QuickViewModalProps {
   product: CollectionProduct;
@@ -123,7 +124,8 @@ export function QuickViewModal({
     });
     for (const v of variants) {
       const url = (v as { imageUrl?: string | null }).imageUrl;
-      if (url && urlIndex.has(url)) map.set(v.id, urlIndex.get(url)!);
+      const index = url ? urlIndex.get(url) : undefined;
+      if (index !== undefined) map.set(v.id, index);
     }
     // 2. Filename heuristic fallback for variants without a baked imageUrl.
     product.images.forEach((im, i) => {
@@ -164,7 +166,8 @@ export function QuickViewModal({
   // honest when a shopper opens a tile.
   const detailFit = useMemo(() => resolveProductFit(product, "detail"), [product]);
   const activeVariant = selectedVariant;
-  const activeDimensions = activeVariant?.dimensions ?? product.dimensions;
+  const specs = quickViewSpecs(product, activeVariant);
+  const activeDimensions = specs.dimensions;
   const isSetActive =
     selectedKey === "set" || (selectedKey === null && imageDerivedVariant === null);
 
@@ -747,10 +750,10 @@ export function QuickViewModal({
               ) : (
                 <>
                   {activeDimensions && <SpecCol label="Dimensions" value={activeDimensions} />}
-                  {product.stockedQuantity && (
-                    <SpecCol label="Stocked" value={product.stockedQuantity} />
+                  {specs.stockedQuantity && (
+                    <SpecCol label="Stocked" value={specs.stockedQuantity} />
                   )}
-                  {product.isCustomOrder && !product.stockedQuantity && (
+                  {!specs.isFamily && product.isCustomOrder && !specs.stockedQuantity && (
                     <SpecCol label="Availability" value="Custom order" />
                   )}
                 </>
@@ -795,6 +798,8 @@ export function QuickViewModal({
                           <img
                             src={withCdnWidth(im.url, 300)}
                             alt=""
+                            loading="lazy"
+                            decoding="async"
                             className="absolute inset-0 w-full h-full object-contain p-1"
                           />
                         </button>

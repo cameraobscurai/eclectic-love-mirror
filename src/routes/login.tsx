@@ -11,7 +11,17 @@ export const Route = createFileRoute("/login")({
     redirect: typeof search.redirect === "string" ? search.redirect : "/admin",
   }),
   head: () => ({
-    meta: [{ title: "Sign in · Eclectic Hive" }, { name: "robots", content: "noindex, nofollow" }],
+    meta: [
+      { title: "Sign in · Eclectic Hive" },
+      { name: "description", content: "Sign in to your Eclectic Hive account." },
+      { property: "og:title", content: "Sign in · Eclectic Hive" },
+      { property: "og:description", content: "Sign in to your Eclectic Hive account." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/login" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/login" }],
   }),
   component: LoginPage,
 });

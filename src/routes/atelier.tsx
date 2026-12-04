@@ -112,6 +112,8 @@ export const Route = createFileRoute("/atelier")({
           "Design + fabrication studio for weddings, galas, and brand events. Denver, Colorado.",
       },
       { property: "og:url", content: "https://eclectichive.com/atelier" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       {
         property: "og:image",
         content: `https://eclectichive.com${atelierReplacement.img.src}`,
@@ -150,6 +152,7 @@ export const Route = createFileRoute("/atelier")({
 });
 
 function AtelierPage() {
+  const reduced = useReducedMotion();
   // --- Fabrication list hover ---------------------------------------------
   const [fabHover, setFabHover] = useState<number | null>(null);
 
@@ -199,6 +202,8 @@ function AtelierPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       className="min-h-screen bg-cream text-charcoal pb-32"
       style={{
         paddingTop: "var(--nav-h)",
@@ -348,8 +353,8 @@ function AtelierPage() {
           {APPROACH_STEPS.map((step, i) => (
             <motion.div
               key={step.number}
-              initial={{ opacity: 0, y: 32 }}
-              whileInView={{ opacity: 1, y: 0 }}
+              initial={reduced ? false : { opacity: 0, y: 32 }}
+              whileInView={reduced ? undefined : { opacity: 1, y: 0 }}
               viewport={{ once: true, margin: "-10%" }}
               transition={{ duration: 0.8, delay: i * 0.18, ease: [0.22, 1, 0.36, 1] }}
             >

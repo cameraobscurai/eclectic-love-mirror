@@ -165,6 +165,7 @@ export function HeroFilmstrip({ clips = HERO_CLIPS, className }: HeroFilmstripPr
               reduced={!!reduced}
               isHover={hoverId === clip.id}
               priority={i <= 3}
+              minViewportWidth={isOuter ? 1024 : 768}
               onHoverChange={setHoverId}
               onOpen={(rect) => handleOpen(clip.id, rect)}
               onManualPlay={handleManualPlay}
@@ -263,6 +264,7 @@ interface FrameProps {
   className?: string;
   /** Whether this frame is part of the always-visible viewport (eager poster). */
   priority?: boolean;
+  minViewportWidth: number;
   onHoverChange: (id: string | null) => void;
   onOpen: (rect: DOMRect) => void;
   onManualPlay: (id: string) => void;
@@ -277,6 +279,7 @@ function FilmstripFrame({
   isHover,
   className,
   priority = false,
+  minViewportWidth,
   onHoverChange,
   onOpen,
   onManualPlay,
@@ -291,8 +294,12 @@ function FilmstripFrame({
   // hydration diffs from ever forming.
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    const mq = window.matchMedia(`(min-width: ${minViewportWidth}px)`);
+    const update = () => setMounted(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [minViewportWidth]);
   // Treat reduced-motion as false during SSR/first paint so client and server
   // render identical markup; flip to the real value after mount.
   const rm = mounted && reduced;

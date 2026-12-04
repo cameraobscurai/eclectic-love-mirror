@@ -199,7 +199,7 @@ function GalleryPage() {
   };
 
   return (
-    <main className="min-h-screen bg-charcoal text-cream">
+    <main id="main-content" tabIndex={-1} className="min-h-screen bg-charcoal text-cream">
       <GalleryHero total={overriddenProjects.length} />
 
       {/* Region filters hidden for now */}

@@ -34,6 +34,7 @@ declare global {
 import appCss from "../styles.css?url";
 import saolRegular from "../assets/fonts/SaolDisplay-Regular.woff2?url";
 import saolSemibold from "../assets/fonts/SaolDisplay-Semibold.woff2?url";
+import saolItalic from "../assets/fonts/SaolDisplay-LightItalic.woff2?url";
 
 function NotFoundComponent() {
   return (
@@ -80,16 +81,6 @@ export const Route = createRootRoute({
       { property: "og:site_name", content: "ECLECTIC HIVE" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      {
-        property: "og:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
       { name: "google-site-verification", content: "uiC6Uylte-uDMLi1vmcTQZ4b3s3Om3rnI4v-vTDl-uk" },
     ],
     links: [
@@ -113,6 +104,13 @@ export const Route = createRootRoute({
       {
         rel: "preload",
         href: saolSemibold,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
+      {
+        rel: "preload",
+        href: saolItalic,
         as: "font",
         type: "font/woff2",
         crossOrigin: "anonymous",
@@ -267,6 +265,13 @@ function RootComponent() {
 
       <a
         href="#main-content"
+        onClick={() => {
+          const main = document.querySelector("main");
+          if (!main) return;
+          main.id = "main-content";
+          main.tabIndex = -1;
+          main.focus({ preventScroll: true });
+        }}
         className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-charcoal focus:text-cream focus:outline-none"
       >
         Skip to main content
