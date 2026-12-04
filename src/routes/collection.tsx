@@ -4,7 +4,7 @@ import {
   ErrorComponent,
   stripSearchParams,
 } from "@tanstack/react-router";
-import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import type React from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -174,7 +174,7 @@ export const Route = createFileRoute("/collection")({
       { ...heroPreloadLink(hiveSignatureHeroMobile, "100vw"), media: "(max-width: 1023px)" },
     ],
   }),
-  validateSearch: zodValidator(searchSchema),
+  validateSearch: searchSchema,
   // Keep the archive canonical directly reachable while preserving active filters.
   search: { middlewares: [stripSearchParams(searchSchema.parse({}))] },
   // Loader returns the baked catalog only (zero network). The Supabase
