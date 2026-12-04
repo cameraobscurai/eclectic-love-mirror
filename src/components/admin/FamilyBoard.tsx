@@ -54,7 +54,14 @@ const chip = (active: boolean): React.CSSProperties => ({
   cursor: "pointer",
 });
 
-export function FamilyBoard({ itemId }: { itemId: string }) {
+export function FamilyBoard({
+  itemId,
+  onOpenItem,
+}: {
+  itemId: string;
+  /** Switch the open drawer to another member. Absent = button hidden. */
+  onOpenItem?: (id: string) => void;
+}) {
   const getBoard = useServerFn(getFamilyForItem);
   const saveFamily = useServerFn(updateFamily);
   const saveVariant = useServerFn(updateVariant);
@@ -285,6 +292,11 @@ export function FamilyBoard({ itemId }: { itemId: string }) {
                   {m.title}
                   {isCurrent ? " — you are editing this" : ""}
                 </span>
+                {!isCurrent && onOpenItem && (
+                  <button type="button" style={chip(false)} onClick={() => onOpenItem(m.id)}>
+                    Edit this piece
+                  </button>
+                )}
                 <button
                   type="button"
                   style={chip(isLead)}

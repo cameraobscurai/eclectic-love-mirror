@@ -213,6 +213,8 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
          *  Carried here so /admin/variants reaches the live site at Publish —
          *  the baked catalog only reads option_name at bake time. */
         family_option_name: string | null;
+        /** product_families.title, so a family rename reaches the tile at Publish. */
+        family_title: string | null;
         /** Epoch seconds of the row's last edit. Drives the public `?v=`
          *  cache-buster so a re-uploaded photo at the SAME storage URL cannot
          *  serve stale CDN bytes. Without it the buster stayed frozen at the
@@ -223,13 +225,19 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
 
     // Family axes: 85-ish rows, one read, joined in memory.
     const famAxis = new Map<string, string | null>();
+    const famTitle = new Map<string, string | null>();
     {
       const { data: fams, error: fErr } = await supabaseAdmin
         .from("product_families")
-        .select("id, option_name");
+        .select("id, option_name, title");
       if (fErr) throw new Error(`PUBLISH_FAMILY_READ_FAILED: ${fErr.message}`);
-      for (const f of (fams ?? []) as Array<{ id: string; option_name: string | null }>) {
+      for (const f of (fams ?? []) as Array<{
+        id: string;
+        option_name: string | null;
+        title: string | null;
+      }>) {
         famAxis.set(f.id, f.option_name ?? null);
+        famTitle.set(f.id, f.title ?? null);
       }
     }
 
@@ -272,6 +280,7 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
           variant_cover_url: row.variant_cover_url ?? null,
           variant_label: row.variant_label ?? null,
           family_option_name: row.family_id ? (famAxis.get(row.family_id) ?? null) : null,
+          family_title: row.family_id ? (famTitle.get(row.family_id) ?? null) : null,
           images_version: row.updated_at
             ? Math.floor(new Date(row.updated_at).getTime() / 1000)
             : null,

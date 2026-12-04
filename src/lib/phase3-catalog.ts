@@ -394,7 +394,9 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
           // site until someone re-ran scripts/bake-catalog.mjs. That is the
           // "I saved it and the site didn't change" report. Overlay wins when
           // the row has a value; baked stays the fallback.
-          title: live?.title ?? p.title,
+          // Family tile: p.id is one MEMBER row, so live.title is that member's
+          // name. The tile carries the family name; variants keep member titles.
+          title: hasFamily ? (live?.family_title ?? p.title) : (live?.title ?? p.title),
           description: live?.description ?? p.description ?? null,
           dimensions: live?.dimensions_raw ?? p.dimensions ?? null,
           stockedQuantity: stockText(live, p.stockedQuantity ?? null),
@@ -544,6 +546,8 @@ type LiveOverlayRow = {
    *  the next bake — option_name lives on product_families, which the baked
    *  catalog only reads at bake time. */
   family_option_name?: string | null;
+  /** product_families.title, so a family rename reaches the tile at Publish. */
+  family_title?: string | null;
   /** Epoch seconds of the row's last edit, carried by overlays published
    *  after 2026-08-12. Wins over the bake-time `imagesVersion` so a photo
    *  re-uploaded at the SAME storage URL busts CDN cache immediately. */
@@ -618,10 +622,18 @@ async function fetchLiveOverlay(): Promise<{
     // this: option_name is display metadata, and without it the fallback path
     // would leave every configurator dark until the next Publish.
     const famAxis = new Map<string, string | null>();
+    const famTitle = new Map<string, string | null>();
     try {
-      const { data: fams } = await supabase.from("product_families").select("id, option_name");
-      for (const f of (fams ?? []) as Array<{ id: string; option_name: string | null }>) {
+      const { data: fams } = await supabase
+        .from("product_families")
+        .select("id, option_name, title");
+      for (const f of (fams ?? []) as Array<{
+        id: string;
+        option_name: string | null;
+        title: string | null;
+      }>) {
         famAxis.set(f.id, f.option_name ?? null);
+        famTitle.set(f.id, f.title ?? null);
       }
     } catch {
       /* non-fatal: baked optionName stays the fallback */
@@ -661,6 +673,7 @@ async function fetchLiveOverlay(): Promise<{
             variant_cover_url: row.variant_cover_url ?? null,
             variant_label: row.variant_label ?? null,
             family_option_name: row.family_id ? (famAxis.get(row.family_id) ?? null) : null,
+            family_title: row.family_id ? (famTitle.get(row.family_id) ?? null) : null,
             images_version: row.updated_at
               ? Math.floor(new Date(row.updated_at).getTime() / 1000)
               : null,

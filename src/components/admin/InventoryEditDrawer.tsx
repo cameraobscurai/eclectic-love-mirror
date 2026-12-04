@@ -48,6 +48,7 @@ export function InventoryEditDrawer({
   onSaved,
   seed,
   focus,
+  onOpenItem,
 }: {
   id: string;
   onClose: () => void;
@@ -56,6 +57,8 @@ export function InventoryEditDrawer({
    *  fetch below replaces it the moment full detail lands. */
   seed?: ProductRow | null;
   focus?: "photos";
+  /** Switch to another inventory_items row (family sibling). */
+  onOpenItem?: (id: string) => void;
 }) {
   const get = useServerFn(getProduct);
   const upd = useServerFn(updateProduct);
@@ -135,6 +138,7 @@ export function InventoryEditDrawer({
         liveUrl={liveUrl}
         sketch={null}
         onClose={onClose}
+        onOpenItem={onOpenItem}
         onOpenPhotos={() => setPhotoEditor(true)}
         onDelete={async () => {
           try {

@@ -425,6 +425,7 @@ function Inner() {
         <InventoryEditDrawer
           id={search.id}
           onClose={() => navigate({ search: (s: any) => ({ ...s, id: "" }) })}
+          onOpenItem={(id) => navigate({ search: (s: any) => ({ ...s, id }) })}
           onSaved={() => {
             queryClient.invalidateQueries({ queryKey: ["admin", "products"] });
             queryClient.invalidateQueries({ queryKey: ["admin", "product-categories"] });

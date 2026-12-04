@@ -1063,6 +1063,7 @@ export function ProductEditDrawer({
   onPhotosSaved,
   onDelete,
   focus,
+  onOpenItem,
 }) {
   // Opened by clicking a photo in COLLECTION? Then photos are what you came
   // for — put that section first and don't drop the cursor in a text field.
@@ -1170,7 +1171,21 @@ export function ProductEditDrawer({
     };
   }, []);
 
-  const requestClose = () => (draft.dirtyCount > 0 ? setConfirmDiscard(true) : onClose());
+  const requestClose = () => {
+    pendingAfterDiscardRef.current = null;
+    return draft.dirtyCount > 0 ? setConfirmDiscard(true) : onClose();
+  };
+  // "Edit this piece" (FamilyBoard) reuses the same discard guard: if dirty,
+  // the confirm bar's discard runs the switch instead of the close.
+  const pendingAfterDiscardRef = useRef<null | (() => void)>(null);
+  const requestOpenItem = onOpenItem
+    ? (id: string) => {
+        if (draft.dirtyCount > 0) {
+          pendingAfterDiscardRef.current = () => onOpenItem(id);
+          setConfirmDiscard(true);
+        } else onOpenItem(id);
+      }
+    : undefined;
   requestCloseRef.current = requestClose;
 
   const save = async () => {
@@ -1482,7 +1497,7 @@ export function ProductEditDrawer({
                   return (
                     <section key={g.id} style={{ marginBottom: 34 }}>
                       <SectionHeader>{g.title}</SectionHeader>
-                      <FamilyBoard itemId={product.id as string} />
+                      <FamilyBoard itemId={product.id as string} onOpenItem={requestOpenItem} />
                       <ImageOrderEditor
                         embedded
                         item={{
@@ -1631,7 +1646,10 @@ export function ProductEditDrawer({
               </p>
               <div className="flex gap-2">
                 <button
-                  onClick={() => setConfirmDiscard(false)}
+                  onClick={() => {
+                    pendingAfterDiscardRef.current = null;
+                    setConfirmDiscard(false);
+                  }}
                   style={{
                     ...micro(10, T.trackLabel, T.charcoal),
                     background: "none",
@@ -1646,7 +1664,9 @@ export function ProductEditDrawer({
                   onClick={() => {
                     draft.reset();
                     setConfirmDiscard(false);
-                    onClose();
+                    const next = pendingAfterDiscardRef.current;
+                    pendingAfterDiscardRef.current = null;
+                    (next ?? onClose)();
                   }}
                   style={{
                     ...micro(10, T.trackLabel, T.paper),

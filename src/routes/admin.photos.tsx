@@ -955,6 +955,7 @@ function CategoryGrid({
           seed={seed?.id === editId ? seed : null}
           focus="photos"
           onClose={() => setEditId(null)}
+          onOpenItem={(id) => setEditId(id)}
           onSaved={onCatalogChanged}
         />
       )}
@@ -1156,7 +1157,7 @@ function TileFrame({
       {item.variantCount > 0 && (
         <span
           className="absolute top-2 right-2 inline-flex items-center gap-1 bg-white/85 backdrop-blur text-charcoal/75 text-[9px] uppercase tracking-[0.18em] px-1.5 py-0.5"
-          title={`${item.variantCount + 1} variants — edits apply to the primary record`}
+          title={`${item.variantCount + 1} variants — open one, then use Edit this piece to switch`}
         >
           <Layers className="h-2.5 w-2.5" /> {item.variantCount + 1}
         </span>
