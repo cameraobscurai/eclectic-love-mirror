@@ -54,7 +54,13 @@ const chip = (active: boolean): React.CSSProperties => ({
   cursor: "pointer",
 });
 
-export function FamilyBoard({ itemId }: { itemId: string }) {
+export function FamilyBoard({
+  itemId,
+  onOpenMember,
+}: {
+  itemId: string;
+  onOpenMember?: (id: string) => void;
+}) {
   const getBoard = useServerFn(getFamilyForItem);
   const saveFamily = useServerFn(updateFamily);
   const saveVariant = useServerFn(updateVariant);
@@ -285,6 +291,17 @@ export function FamilyBoard({ itemId }: { itemId: string }) {
                   {m.title}
                   {isCurrent ? " — you are editing this" : ""}
                 </span>
+                {onOpenMember && !isCurrent && (
+                  <button
+                    type="button"
+                    style={chip(false)}
+                    disabled={busy}
+                    aria-label={`Edit item ${m.title}`}
+                    onClick={() => onOpenMember(m.id)}
+                  >
+                    Edit item
+                  </button>
+                )}
                 <button
                   type="button"
                   style={chip(isLead)}
