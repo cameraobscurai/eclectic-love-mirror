@@ -46,12 +46,14 @@ export function InventoryEditDrawer({
   id,
   onClose,
   onSaved,
+  onOpenMember,
   seed,
   focus,
 }: {
   id: string;
   onClose: () => void;
   onSaved: () => void;
+  onOpenMember?: (id: string) => void;
   /** What the grid already knows about this row. Renders instantly; the
    *  fetch below replaces it the moment full detail lands. */
   seed?: ProductRow | null;
@@ -135,6 +137,7 @@ export function InventoryEditDrawer({
         liveUrl={liveUrl}
         sketch={null}
         onClose={onClose}
+        onOpenMember={onOpenMember}
         onOpenPhotos={() => setPhotoEditor(true)}
         onDelete={async () => {
           try {
