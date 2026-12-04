@@ -12,7 +12,7 @@ const img = (url: string, position = 0) => ({
 function family(): TombstoneProduct {
   return {
     id: "LEAD",
-    title: "Monroe — Single 5'",
+    title: "Monroe",
     dimensions: "60W",
     stockedQuantity: "1",
     images: [img("lead.jpg", 0), img("sib.jpg", 1)],
@@ -60,18 +60,20 @@ describe("applyTombstones", () => {
   it("removes a deleted variant chip but keeps the tile", () => {
     const [out] = applyTombstones([family()], new Set(["SIB1"]));
     expect(out.id).toBe("LEAD");
-    expect(out.title).toBe("Monroe — Single 5'");
+    expect(out.title).toBe("Monroe");
     expect(out.variants?.map((v) => v.id)).toEqual(["SIB2"]);
   });
 
   it("promotes the next surviving sibling when the lead is deleted", () => {
     const [out] = applyTombstones([family()], new Set(["LEAD"]));
-    expect(out.title).toBe("Monroe — Double 10'");
+    expect(out.id).toBe("SIB1");
+    expect(out.title).toBe("Monroe");
     expect(out.dimensions).toBe("120W");
     expect(out.primaryImage?.url).toBe("sib.jpg");
     expect(out.images[0].isHero).toBe(true);
     expect(out.images[0].position).toBe(0);
-    expect(out.variants?.map((v) => v.id)).toEqual(["SIB2"]);
+    expect(out.variants?.map((v) => v.id)).toEqual(["SIB1", "SIB2"]);
+    expect(out.variants?.[0].isLead).toBe(true);
   });
 
   it("drops the tile when the lead and every sibling are deleted", () => {
