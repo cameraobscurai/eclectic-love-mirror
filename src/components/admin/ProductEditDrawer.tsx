@@ -449,6 +449,7 @@ function useDraft(product) {
     hasErrors: Object.keys(errors).length > 0,
     setField: (k, v) => setValues((s) => ({ ...s, [k]: v })),
     reset: () => setValues(baseline),
+    markSaved: () => setBaseline(values),
     buildPatch: () => {
       const patch = {};
       for (const k of Object.keys(dirty)) {
@@ -1196,6 +1197,7 @@ export function ProductEditDrawer({
     setSaving(true);
     try {
       await onSave(draft.buildPatch());
+      draft.markSaved();
       setSavedAt(Date.now());
       setConfirmDiscard(false);
       toast.success("Saved");
@@ -1504,6 +1506,7 @@ export function ProductEditDrawer({
                       <SectionHeader>{g.title}</SectionHeader>
                       <FamilyBoard
                         itemId={product.id as string}
+                        revision={`${product.title ?? ""}:${product.updated_at ?? ""}:${(product.images ?? []).join("|")}`}
                         onOpenMember={onOpenMember ? requestMember : undefined}
                       />
                       <ImageOrderEditor
