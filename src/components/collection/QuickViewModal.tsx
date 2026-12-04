@@ -48,7 +48,6 @@ export function QuickViewModal({
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const inquiry = useInquiry();
-  const inInquiry = inquiry.has(product.id);
   const closeRef = useRef<HTMLButtonElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const zoneRef = useRef<HTMLDivElement>(null);
@@ -159,12 +158,20 @@ export function QuickViewModal({
       ? null
       : (variants.find((v) => v.id === selectedKey) ?? imageDerivedVariant ?? null);
 
+  // Filename matches may assist browsing but never determine an inquiry ID.
+  const explicitMember = variants.find((v) => v.id === selectedKey);
+  const inquiryMember = explicitMember ?? (variants.length === 1 ? variants[0] : undefined);
+  const requiresSelection = variants.length > 1 && !inquiryMember;
+  const inquiryId = inquiryMember?.id ?? product.id;
+  const inInquiry = !requiresSelection && inquiry.has(inquiryId);
+  const fullPageHref = `/collection/${product.slug}${inquiryMember ? `?v=${encodeURIComponent(inquiryMember.id)}` : ""}`;
+
   const activeImg = imgFromIdx;
   // Same solver as the browse grid, detail context. Keeps cross-product scale
   // honest when a shopper opens a tile.
   const detailFit = useMemo(() => resolveProductFit(product, "detail"), [product]);
   const activeVariant = selectedVariant;
-  const activeDimensions = activeVariant?.dimensions ?? product.dimensions;
+  const activeDimensions = activeVariant ? activeVariant.dimensions : product.dimensions;
   const isSetActive =
     selectedKey === "set" || (selectedKey === null && imageDerivedVariant === null);
 
@@ -781,7 +788,10 @@ export function QuickViewModal({
                       return (
                         <button
                           key={im.url}
-                          onClick={() => setImgIdx(i)}
+                          onClick={() => {
+                            setSelectedKey(null);
+                            setImgIdx(i);
+                          }}
                           title={tip}
                           aria-label={`View image ${i + 1} of ${product.images.length}${tip ? ` — ${tip}` : ""}`}
                           aria-current={i === imgIdx}
@@ -834,22 +844,23 @@ export function QuickViewModal({
             {/* CTA — sits naturally after specs so short rails don't have a void below. */}
             <div className="mt-6 pt-4 space-y-2">
               <button
-                onClick={() => inquiry.toggle(product.id)}
+                disabled={requiresSelection}
+                onClick={() => inquiry.toggle(inquiryId)}
                 className={cn(
-                  "w-full px-6 py-3.5 text-[11px] uppercase tracking-[0.28em] transition-all border active:scale-[0.99]",
+                  "w-full px-6 py-3.5 text-[11px] uppercase tracking-[0.28em] transition-all border active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed",
                   inInquiry
                     ? "bg-cream text-charcoal border-charcoal"
                     : "bg-charcoal text-cream border-charcoal hover:bg-charcoal/85",
                 )}
               >
-                {inInquiry ? "ADDED TO INQUIRY" : "ADD TO INQUIRY"}
+                {requiresSelection ? "CHOOSE A PIECE TO INQUIRE" : inInquiry ? "ADDED TO INQUIRY" : "ADD TO INQUIRY"}
               </button>
               {/* The ONE control that leaves the peek. The URL is already
                   masked to /collection/{slug}, so a same-URL <a> click is a
                   no-op — unmask it via the router instead, keeping the href
                   for middle-click / new-tab / crawlers. */}
               <a
-                href={`/collection/${product.slug}`}
+                href={fullPageHref}
                 aria-label={`View the full page for ${product.title}`}
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -857,7 +868,7 @@ export function QuickViewModal({
                   // Router navigation dedupes here: the masked location
                   // already reads /collection/{slug}. A location.assign is
                   // the only thing that reliably unmasks into the real PDP.
-                  window.location.assign(`/collection/${product.slug}`);
+                  window.location.assign(fullPageHref);
                 }}
                 className="block w-full text-center px-6 py-3 text-[10px] uppercase tracking-[0.28em] text-charcoal/80 border border-charcoal/20 hover:text-charcoal hover:border-charcoal/60 transition-colors"
               >

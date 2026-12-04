@@ -39,7 +39,7 @@ import { RelatedPieces } from "@/components/collection/RelatedPieces";
 import { ProductStage } from "@/components/pdp/ProductStage";
 import { ShareButton } from "@/components/pdp/ShareButton";
 import { ScaleRuleWidth, ScaleRuleHeight } from "@/components/collection/ScaleRule";
-import { parseDimensionsInches } from "@/components/collection/productPhysicalScale";
+import { parseDimensionsInches } from "@/lib/physical-dimensions";
 import { useInquiry } from "@/hooks/use-inquiry";
 
 import {
@@ -324,26 +324,40 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
     : null;
   const crumbLabel = categoryLabel ?? product.displayCategory;
 
-  // Configurator: only families with a declared option axis get chips. The
-  // selection lives in `?v=` so it survives a share or a reload.
+  // A named option axis is still opt-in. Unconfigured families use their
+  // real inventory item names rather than inventing a size/finish axis.
   const navigate = useNavigate();
   const { v } = Route.useSearch();
+  const members = product.variants ?? [];
   const chips = configurableVariants(product);
-  const selected = resolveVariant(product, v);
+  const usesDeclaredAxis = Boolean(product.optionName) && chips.length === members.length;
+  const explicit = members.find((member) => String(member.id) === v);
+  const legacy = v && product.optionName ? members.filter((member) => variantKey(member) === v) : [];
+  const selected =
+    explicit ??
+    (legacy.length === 1 ? legacy[0] : null) ??
+    (!v && members.length === 1 ? members[0] : null) ??
+    (!v && usesDeclaredAxis ? resolveVariant(product, undefined) : null);
+  const requiresSelection = members.length > 1 && !selected;
+  const dimensions = selected ? selected.dimensions : requiresSelection ? null : product.dimensions;
+  const description = selected ? selected.description : requiresSelection ? null : product.description;
 
   // Same inquiry tray every other product surface writes to (QuickView,
   // ShopTheLookRail, StudioBrowser, /compose). The PDP used to dead-end at
   // /contact and drop the item id — that was the conversion leak.
   const inquiry = useInquiry();
-  const inInquiry = inquiry.has(product.id);
+  const inquiryId = selected?.id ?? product.id;
+  const inInquiry = !requiresSelection && inquiry.has(inquiryId);
 
   // Measurement zone: the stage is the largest frame on the site, so it gets
   // the same architectural rules QuickView has had all along.
-  const dims = parseDimensionsInches(selected?.dimensions ?? product.dimensions);
+  const dims = parseDimensionsInches(dimensions);
 
   // `stockedQuantity` is a label ("2 available"). Pull the leading count so
   // the rail can show pips without inventing a new field.
-  const stockLabel = selected?.stockedQuantity ?? product.stockedQuantity ?? null;
+  const stockLabel = selected
+    ? selected.stockedQuantity
+    : requiresSelection ? null : (product.stockedQuantity ?? null);
   const stockCount = (() => {
     const m = stockLabel?.match(/(\d+)/);
     const n = m ? Number(m[1]) : NaN;
@@ -403,7 +417,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
           <ShareButton
             title={selected?.title ?? product.title}
             slug={product.slug ?? String(product.id)}
-            variantKey={selected ? variantKey(selected) : null}
+            variantKey={selected ? String(selected.id) : null}
           />
         </nav>
 
@@ -434,18 +448,22 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
               {crumbLabel}
             </p>
             <h1 className="font-display text-[2.25rem] md:text-[2.6rem] tracking-[0.01em] leading-[1.08] mb-8">
-              {selected?.title ?? product.title}
+              {product.title}
             </h1>
+            {selected && selected.title !== product.title && (
+              <p className="mb-5 text-sm tracking-wide text-foreground/75">{selected.title}</p>
+            )}
 
-            {chips.length > 1 && product.optionName && (
+            {members.length > 1 && (
               <VariantConfigurator
-                optionName={product.optionName}
-                variants={chips}
+                optionName={usesDeclaredAxis ? product.optionName! : "Pieces in this collection"}
+                variants={members}
+                useItemNames={!usesDeclaredAxis}
                 selected={selected}
                 onSelect={(v) =>
                   navigate({
                     to: ".",
-                    search: { v: variantKey(v) },
+                    search: { v: String(v.id) },
                     replace: true,
                     resetScroll: false,
                   })
@@ -456,13 +474,13 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
             <div className="border-t border-foreground/10 pt-8 space-y-8">
               {/* Specs on one row — no 2-col grid with a hole in it. */}
               <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
-                {(selected?.dimensions ?? product.dimensions) && (
+                {(dimensions) && (
                   <div>
                     <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                       Dimensions
                     </span>
                     <p className="text-sm leading-relaxed tabular-nums">
-                      {selected?.dimensions ?? product.dimensions}
+                      {dimensions}
                     </p>
                   </div>
                 )}
@@ -520,13 +538,13 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                 </div>
               )}
 
-              {product.description && (
+              {description && (
                 <div>
                   <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                     Notes
                   </span>
                   <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/80">
-                    {product.description}
+                    {description}
                   </p>
                 </div>
               )}
@@ -536,14 +554,15 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
             <div className="mt-12 space-y-2">
               <button
                 type="button"
-                onClick={() => inquiry.toggle(product.id)}
-                className={`block w-full text-center py-5 text-[11px] tracking-[0.35em] uppercase border transition-colors ${
+                disabled={requiresSelection}
+                onClick={() => inquiry.toggle(inquiryId)}
+                className={`block w-full text-center py-5 text-[11px] tracking-[0.35em] uppercase border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   inInquiry
                     ? "bg-background text-foreground border-foreground"
                     : "bg-foreground text-background border-foreground hover:bg-foreground/85"
                 }`}
               >
-                {inInquiry ? "Added to inquiry" : "Add to inquiry"}
+                {requiresSelection ? "Choose a piece to inquire" : inInquiry ? "Added to inquiry" : "Add to inquiry"}
               </button>
               <Link
                 to="/contact"

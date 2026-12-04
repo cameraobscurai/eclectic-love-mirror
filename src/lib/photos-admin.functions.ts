@@ -181,6 +181,7 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
   .middleware([requireStaffOrAdmin])
   .handler(async ({ context }) => {
     const PAGE = 1000;
+    const publishedAt = new Date().toISOString();
     // Identity fields (title/slug/category/…) ride along so the public
     // catalog can render products that were added AFTER the last bake.
     // Without them a brand-new product stays invisible until someone runs
@@ -213,6 +214,10 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
          *  Carried here so /admin/variants reaches the live site at Publish —
          *  the baked catalog only reads option_name at bake time. */
         family_option_name: string | null;
+        family_title: string | null;
+        family_id: string | null;
+        family_lead_rms_id: string | null;
+        family_position: number | null;
         /** Epoch seconds of the row's last edit. Drives the public `?v=`
          *  cache-buster so a re-uploaded photo at the SAME storage URL cannot
          *  serve stale CDN bytes. Without it the buster stayed frozen at the
@@ -222,14 +227,14 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
     > = {};
 
     // Family axes: 85-ish rows, one read, joined in memory.
-    const famAxis = new Map<string, string | null>();
+    const famAxis = new Map<string, { title: string; option_name: string | null; lead_rms_id: string | null }>();
     {
       const { data: fams, error: fErr } = await supabaseAdmin
         .from("product_families")
-        .select("id, option_name");
+        .select("id, title, option_name, lead_rms_id");
       if (fErr) throw new Error(`PUBLISH_FAMILY_READ_FAILED: ${fErr.message}`);
-      for (const f of (fams ?? []) as Array<{ id: string; option_name: string | null }>) {
-        famAxis.set(f.id, f.option_name ?? null);
+      for (const f of fams ?? []) {
+        famAxis.set(f.id, f);
       }
     }
 
@@ -238,7 +243,7 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
       const { data, error } = await supabaseAdmin
         .from("inventory_items")
         .select(
-          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, updated_at",
+          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, updated_at",
         )
         .range(from, from + PAGE - 1);
       if (error) throw new Error(`PUBLISH_READ_FAILED: ${error.message}`);
@@ -271,7 +276,11 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
           category_slug: row.category_slug ?? null,
           variant_cover_url: row.variant_cover_url ?? null,
           variant_label: row.variant_label ?? null,
-          family_option_name: row.family_id ? (famAxis.get(row.family_id) ?? null) : null,
+          family_id: row.family_id ?? null,
+          family_position: row.family_position ?? null,
+          family_lead_rms_id: row.family_id ? (famAxis.get(row.family_id)?.lead_rms_id ?? null) : null,
+          family_title: row.family_id ? (famAxis.get(row.family_id)?.title ?? null) : null,
+          family_option_name: row.family_id ? (famAxis.get(row.family_id)?.option_name ?? null) : null,
           images_version: row.updated_at
             ? Math.floor(new Date(row.updated_at).getTime() / 1000)
             : null,
@@ -297,7 +306,6 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
       }
     }
 
-    const publishedAt = new Date().toISOString();
     const stamp = publishedAt.replace(/[:.]/g, "-");
     const payload = JSON.stringify({
       publishedAt,
@@ -420,5 +428,10 @@ export const getPublishStatus = createServerFn({ method: "GET" })
       .select("id", { count: "exact", head: true })
       .gt("deleted_at", publishedAt);
 
-    return { publishedAt, pending: (count ?? 0) + (tombCount ?? 0) };
+    const { count: familyCount, error: familyError } = await supabaseAdmin
+      .from("product_families")
+      .select("id", { count: "exact", head: true })
+      .gt("updated_at", publishedAt);
+    if (familyError) throw new Error(`PUBLISH_FAMILY_STATUS_FAILED: ${familyError.message}`);
+    return { publishedAt, pending: (count ?? 0) + (tombCount ?? 0) + (familyCount ?? 0) };
   });

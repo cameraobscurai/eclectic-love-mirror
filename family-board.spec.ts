@@ -175,4 +175,44 @@ test.describe("Family board — writable variant workflow", () => {
     );
     expect(alerts.filter((t) => UNFRIENDLY.test(t))).toEqual([]);
   });
+
+  test("Collection switches Sage inventory records without saving a local draft", async ({
+    page,
+    context,
+  }) => {
+    await restoreSession(page, context);
+    await page.goto("http://localhost:8080/admin/photos?cat=tableware", {
+      waitUntil: "domcontentloaded",
+    });
+    const tile = page.locator('[title^="SAGE GLASSWARE" i]').first();
+    await expect(tile).toBeVisible({ timeout: 20_000 });
+    await tile.click();
+    await expect(page.getByText("Part of a collection")).toBeVisible({ timeout: 20_000 });
+    const redWine = page.getByRole("button", { name: /Edit item Sage Red Wine Glass/i });
+    if (await redWine.isVisible()) await redWine.click();
+    const editor = page.getByRole("dialog", { name: /Edit Sage Red Wine Glass/i });
+    await expect(editor).toBeVisible({ timeout: 20_000 });
+    const title = editor.locator("#f-title");
+    const original = await title.inputValue();
+    expect(original).toMatch(/red wine/i);
+    const currentId = new URL(page.url()).searchParams.get("id");
+
+    // Draft-only probe: never write a real inventory record.
+    await title.fill("UNSAVED LOCAL PROBE");
+    await editor.getByRole("button", { name: /Edit item Sage White Wine Glass/i }).click();
+    await editor.getByRole("button", { name: "Keep editing" }).click();
+    await expect(title).toHaveValue("UNSAVED LOCAL PROBE");
+    await editor.getByRole("button", { name: /Edit item Sage White Wine Glass/i }).click();
+    await editor.getByRole("button", { name: "Discard & switch" }).click();
+    const whiteWine = page.getByRole("dialog", { name: /Edit Sage White Wine Glass/i });
+    await expect(whiteWine).toBeVisible({ timeout: 20_000 });
+    await expect(whiteWine.locator("#f-title")).toHaveValue(/white wine/i);
+    expect(new URL(page.url()).pathname).toBe("/admin/photos");
+    expect(new URL(page.url()).searchParams.get("cat")).toBe("tableware");
+    expect(new URL(page.url()).searchParams.get("id")).not.toBe(currentId);
+    await whiteWine.getByRole("button", { name: /Edit item Sage Red Wine Glass/i }).click();
+    await expect(page.getByRole("dialog", { name: /Edit Sage Red Wine Glass/i }).locator("#f-title"))
+      .toHaveValue(original);
+  });
+
 });

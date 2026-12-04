@@ -97,6 +97,7 @@ export const updateFamily = createServerFn({ method: "POST" })
     z
       .object({
         familyId: z.string().uuid(),
+        title: z.string().trim().min(1).max(200).optional(),
         optionName: z.string().trim().max(40).nullable().optional(),
         leadRmsId: z.string().trim().max(64).nullable().optional(),
       })
@@ -104,6 +105,7 @@ export const updateFamily = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     const patch: Record<string, unknown> = {};
+    if ("title" in data) patch.title = data.title;
     if ("optionName" in data) patch.option_name = data.optionName || null;
     if ("leadRmsId" in data) patch.lead_rms_id = data.leadRmsId || null;
     if (Object.keys(patch).length === 0) {
@@ -112,11 +114,23 @@ export const updateFamily = createServerFn({ method: "POST" })
     patch.updated_at = new Date().toISOString();
 
     const db = await admin();
+    if (data.leadRmsId) {
+      const { data: member, error: memberError } = await db
+        .from("inventory_items")
+        .select("id")
+        .eq("family_id", data.familyId)
+        .eq("rms_id", data.leadRmsId)
+        .maybeSingle();
+      if (memberError) throw new Response(memberError.message, { status: 500 });
+      if (!member) throw new Response("The landing piece must belong to this family.", { status: 400 });
+    }
     const { error } = await db
       .from("product_families")
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       .update(patch as any)
-      .eq("id", data.familyId);
+      .eq("id", data.familyId)
+      .select("id")
+      .single();
     if (error) throw new Response(error.message, { status: 500 });
     return { ok: true };
   });

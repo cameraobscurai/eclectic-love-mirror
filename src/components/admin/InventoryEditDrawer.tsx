@@ -46,12 +46,14 @@ export function InventoryEditDrawer({
   id,
   onClose,
   onSaved,
+  onOpenMember,
   seed,
   focus,
 }: {
   id: string;
   onClose: () => void;
   onSaved: () => void;
+  onOpenMember?: (id: string) => void;
   /** What the grid already knows about this row. Renders instantly; the
    *  fetch below replaces it the moment full detail lands. */
   seed?: ProductRow | null;
@@ -92,7 +94,7 @@ export function InventoryEditDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  if (!row) {
+  if (!row || row.id !== id) {
     return (
       <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
         <button onClick={onClose} aria-label="Close" className="flex-1 bg-charcoal/40" />
@@ -135,6 +137,7 @@ export function InventoryEditDrawer({
         liveUrl={liveUrl}
         sketch={null}
         onClose={onClose}
+        onOpenMember={onOpenMember}
         onOpenPhotos={() => setPhotoEditor(true)}
         onDelete={async () => {
           try {
@@ -168,8 +171,13 @@ export function InventoryEditDrawer({
             string,
             string | undefined
           >;
-          if (collection_slug && category_slug) {
-            await assign({ data: { ids: [id], collection_slug, category_slug } });
+          if ("collection_slug" in patch || "category_slug" in patch) {
+            const collection = collection_slug ?? row.collection_slug;
+            const category = category_slug ?? row.category_slug;
+            if (typeof collection !== "string" || !collection || typeof category !== "string" || !category) {
+              throw new Error("Choose both a collection and a category before saving.");
+            }
+            await assign({ data: { ids: [id], collection_slug: collection, category_slug: category } });
           }
           if (Object.keys(rest).length > 0) {
             await upd({ data: { id, patch: rest } });
