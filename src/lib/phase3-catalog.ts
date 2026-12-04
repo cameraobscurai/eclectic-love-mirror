@@ -72,6 +72,7 @@ export interface CollectionProduct {
   variants?: Array<{
     id: string;
     title: string;
+    description?: string | null;
     dimensions: string | null;
     stockedQuantity: string | null;
     imageUrl?: string | null;
@@ -310,6 +311,7 @@ export function mergeCollectionCatalog(
           candidateMembers.set(id, {
             id,
             title: row.title ?? id,
+            description: row.description ?? null,
             dimensions: row.dimensions_raw ?? null,
             stockedQuantity: stockText(row),
             imageUrl: null,
@@ -418,6 +420,7 @@ export function mergeCollectionCatalog(
           return {
             ...v,
             title: row?.title ?? v.title,
+            description: row?.description !== undefined ? row.description : (v.description ?? null),
             dimensions: row?.dimensions_raw !== undefined ? row.dimensions_raw : v.dimensions,
             stockedQuantity: stockText(row, v.stockedQuantity),
             imageUrl: (() => {
