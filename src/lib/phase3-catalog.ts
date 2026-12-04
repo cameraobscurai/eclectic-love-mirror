@@ -153,6 +153,7 @@ let cached: CatalogPayload | null = null;
 let loadPromise: Promise<CatalogPayload> | null = null;
 let cachedAt = 0;
 let cacheGeneration = 0;
+let manifestNonce = 0;
 
 /**
  * How long a merged catalog (baked JSON + published overlay) may be reused.
@@ -271,295 +272,317 @@ export function mergeCollectionCatalog(
   overlay: ReadonlyMap<string, LiveOverlayRow>,
   deleted: ReadonlySet<string>,
 ): CatalogPayload {
-    const byFamily = new Map<string, Array<[string, LiveOverlayRow]>>();
-    for (const [id, row] of overlay) {
-      if (!row.family_id) continue;
-      const rows = byFamily.get(row.family_id) ?? [];
-      rows.push([id, row]);
-      byFamily.set(row.family_id, rows);
-    }
-    const known = new Set<string>();
+  const byFamily = new Map<string, Array<[string, LiveOverlayRow]>>();
+  for (const [id, row] of overlay) {
+    if (!row.family_id) continue;
+    const rows = byFamily.get(row.family_id) ?? [];
+    rows.push([id, row]);
+    byFamily.set(row.family_id, rows);
+  }
+  const known = new Set<string>();
+  const declaredFamilyIds = new Set(base.products.flatMap((p) => (p.familyId ? [p.familyId] : [])));
 
-    // Filename-level identity so the same photo under a different signed /
-    // versioned URL is not duplicated inside a family tile.
-    //
-    // Re-uploads through the admin land in squarespace-mirror with a hex
-    // prefix and underscore separators ("593a2c94135d-FLORENCE_Lantern_2.png")
-    // while the baked copy keeps the original name ("FLORENCE Lantern 2.png").
-    // Without normalising both, a family tile shows the same photo twice —
-    // which is exactly what /collection/florence-weathered-zinc-lantern did.
-    // Filename identity, detail-shot demotion and family cover precedence all
-    // live in @/lib/family-cover so they are fixture-testable.
+  // Filename-level identity so the same photo under a different signed /
+  // versioned URL is not duplicated inside a family tile.
+  //
+  // Re-uploads through the admin land in squarespace-mirror with a hex
+  // prefix and underscore separators ("593a2c94135d-FLORENCE_Lantern_2.png")
+  // while the baked copy keeps the original name ("FLORENCE Lantern 2.png").
+  // Without normalising both, a family tile shows the same photo twice —
+  // which is exactly what /collection/florence-weathered-zinc-lantern did.
+  // Filename identity, detail-shot demotion and family cover precedence all
+  // live in @/lib/family-cover so they are fixture-testable.
 
-    const products = base.products
-      .map((p) => {
-        const bakedMembers = p.variants ?? [];
-        const hasFamily = bakedMembers.length > 0 || Boolean(p.familyId);
-        const familyRows = p.familyId ? (byFamily.get(p.familyId) ?? []) : [];
-        const familyMeta = familyRows[0]?.[1];
-        const candidateMembers = new Map(bakedMembers.map((v) => [v.id, v]));
-        for (const [id, row] of familyRows) {
-          if (!candidateMembers.has(id)) {
-            candidateMembers.set(id, {
-              id,
-              title: row.title ?? id,
-              dimensions: row.dimensions_raw ?? null,
-              stockedQuantity: stockText(row),
-              imageUrl: null,
-              label: row.variant_label ?? null,
-            });
-          }
+  const products = base.products
+    .map((p) => {
+      const bakedMembers = p.variants ?? [];
+      const hasFamily = bakedMembers.length > 0 || Boolean(p.familyId);
+      const declaredId = overlay.get(p.id)?.family_id;
+      if (!hasFamily && declaredId && declaredFamilyIds.has(declaredId)) {
+        known.add(p.id);
+        return { ...p, publicReady: false };
+      }
+      const familyRows = p.familyId ? (byFamily.get(p.familyId) ?? []) : [];
+      const familyMeta = familyRows[0]?.[1];
+      const candidateMembers = new Map(bakedMembers.map((v) => [v.id, v]));
+      for (const [id, row] of familyRows) {
+        if (!candidateMembers.has(id)) {
+          candidateMembers.set(id, {
+            id,
+            title: row.title ?? id,
+            dimensions: row.dimensions_raw ?? null,
+            stockedQuantity: stockText(row),
+            imageUrl: null,
+            label: row.variant_label ?? null,
+          });
         }
-        const members = [...candidateMembers.values()]
-          .filter((v) => {
-            const row = overlay.get(v.id);
-            const moved = p.familyId && row?.family_id !== undefined && row.family_id !== p.familyId;
-            return !moved && !deleted.has(v.id) && row?.public_ready !== false;
-          })
-          .sort((a, b) =>
-            (overlay.get(a.id)?.family_position ?? Number.MAX_SAFE_INTEGER) -
-            (overlay.get(b.id)?.family_position ?? Number.MAX_SAFE_INTEGER),
+      }
+      const members = [...candidateMembers.values()]
+        .filter((v) => {
+          const row = overlay.get(v.id);
+          const moved = p.familyId && row?.family_id !== undefined && row.family_id !== p.familyId;
+          return !moved && !deleted.has(v.id) && row?.public_ready !== false;
+        })
+        .sort((a, b) =>
+          (overlay.get(a.id)?.family_position ?? Number.MAX_SAFE_INTEGER) -
+          (overlay.get(b.id)?.family_position ?? Number.MAX_SAFE_INTEGER),
+        );
+      if (hasFamily) {
+        for (const m of members) known.add(m.id);
+      } else {
+        known.add(p.id);
+      }
+      const desiredLead = familyMeta?.family_lead_rms_id ?? p.id;
+      const effectiveLead =
+        members.find((v) => v.id === desiredLead) ??
+        members.find((v) => v.id === p.id) ??
+        members[0];
+      const leadId = hasFamily ? (effectiveLead?.id ?? p.id) : p.id;
+      const live = overlay.get(leadId);
+      const familyTitle = familyMeta?.family_title ?? live?.family_title;
+      if (!live && !hasFamily) return p;
+      const eo =
+        live?.editorial_order !== undefined && live?.editorial_order !== null
+          ? live.editorial_order
+          : (p.editorialOrder ?? null);
+
+      // Live images win when the row has a non-empty array. Empty/null
+      // falls back to baked so legacy rows with `images = '{}'` don't
+      // blank their tiles.
+      const liveImages = live?.images;
+      let baseImages: CollectionImage[] =
+        Array.isArray(liveImages) && liveImages.length > 0
+          ? liveImages.map((url, i) => ({
+              url,
+              position: i,
+              isHero: i === 0,
+              inferredFilename: null,
+              altText: null,
+            }))
+          : p.images;
+
+      // FAMILY TILES (tableware collections like EDEN): the baked tile merges
+      // photos from every variant row, but the overlay is keyed per RMS row.
+      // Without this, a family tile would collapse to just the lead row's
+      // single photo — which is exactly why only one image showed publicly.
+      // Rebuild the merged set: group/"Set" shots from the bake (never owned
+      // by a variant row) first, then each member's live images in order.
+      let variantsOut = members;
+      if (hasFamily) {
+        const memberIds = members.map((v) => v.id);
+        const visibleIds = new Set(memberIds);
+        const memberImageKeys = (v: (typeof members)[number]) =>
+          [v.imageUrl, ...(overlay.get(v.id)?.images ?? [])]
+            .filter((url): url is string => Boolean(url))
+            .map(imageKey);
+        const visibleKeys = new Set(members.flatMap(memberImageKeys));
+        const suppressedKeys = new Set(
+          [...candidateMembers.values()]
+            .filter((v) => !visibleIds.has(v.id))
+            .flatMap(memberImageKeys)
+            .filter((key) => !visibleKeys.has(key)),
+        );
+        const allowedImage = (url: string) => !suppressedKeys.has(imageKey(url));
+        const liveMemberUrls: string[] = [];
+        let anyLive = false;
+        for (const id of memberIds) {
+          const row = overlay.get(id);
+          if (!row || !Array.isArray(row.images) || row.images.length === 0) continue;
+          anyLive = true;
+          for (const u of row.images) if (allowedImage(u)) liveMemberUrls.push(u);
+        }
+        if (anyLive) {
+          const leadRow = overlay.get(leadId);
+          baseImages = mergeFamilyImages(
+            {
+              leadImages: Array.isArray(leadRow?.images) ? leadRow.images.filter(allowedImage) : [],
+              bakedImages: p.images.filter((img) => allowedImage(img.url)),
+              memberImages: liveMemberUrls,
+              variantCoverUrls: [...candidateMembers.values()].map((v) => v.imageUrl ?? ""),
+            },
+            { leadCoverWins: true },
           );
-        if (hasFamily) {
-          for (const m of members) known.add(m.id);
         } else {
-          known.add(p.id);
+          baseImages = baseImages.filter((img) => allowedImage(img.url));
         }
-        const desiredLead = familyMeta?.family_lead_rms_id ?? p.id;
-        const effectiveLead = members.find((v) => v.id === desiredLead)
-          ?? members.find((v) => v.id === p.id)
-          ?? members[0];
-        const leadId = hasFamily ? (effectiveLead?.id ?? p.id) : p.id;
-        const live = overlay.get(leadId);
-        const familyTitle = familyMeta?.family_title ?? live?.family_title;
-        if (!live && !hasFamily) return p;
-        const eo =
-          live?.editorial_order !== undefined && live?.editorial_order !== null
-            ? live.editorial_order
-            : (p.editorialOrder ?? null);
-
-        // Live images win when the row has a non-empty array. Empty/null
-        // falls back to baked so legacy rows with `images = '{}'` don't
-        // blank their tiles.
-        const liveImages = live?.images;
-        let baseImages: CollectionImage[] =
-          Array.isArray(liveImages) && liveImages.length > 0
-            ? liveImages.map((url, i) => ({
-                url,
-                position: i,
-                isHero: i === 0,
-                inferredFilename: null,
-                altText: null,
-              }))
-            : p.images;
-
-        // FAMILY TILES (tableware collections like EDEN): the baked tile merges
-        // photos from every variant row, but the overlay is keyed per RMS row.
-        // Without this, a family tile would collapse to just the lead row's
-        // single photo — which is exactly why only one image showed publicly.
-        // Rebuild the merged set: group/"Set" shots from the bake (never owned
-        // by a variant row) first, then each member's live images in order.
-        let variantsOut = members;
-        if (hasFamily) {
-          const memberIds = members.map((v) => v.id);
-          const liveMemberUrls: string[] = [];
-          let anyLive = false;
-          for (const id of memberIds) {
-            const row = overlay.get(id);
-            if (!row || !Array.isArray(row.images) || row.images.length === 0) continue;
-            anyLive = true;
-            for (const u of row.images) liveMemberUrls.push(u);
-          }
-          if (anyLive) {
-            const leadRow = overlay.get(leadId);
-            baseImages = mergeFamilyImages(
-              {
-                leadImages: Array.isArray(leadRow?.images) ? leadRow.images : [],
-                bakedImages: p.images,
-                memberImages: liveMemberUrls,
-                variantCoverUrls: [...candidateMembers.values()].map((v) => v.imageUrl ?? ""),
-              },
-              { leadCoverWins: true },
-            );
-
-          }
-          variantsOut = members.map((v) => {
-              const row = overlay.get(v.id);
-              const rowImages = Array.isArray(row?.images) ? row.images : [];
-              // PINNED beats convention. The pointer is only honoured while the
-              // photo is still on that row — a removed photo falls back to AUTO
-              // rather than rendering a dead URL.
-              const pinnedKey = row?.variant_cover_url ? imageKey(row.variant_cover_url) : null;
-              const pinned = pinnedKey
-                ? rowImages.find((u) => imageKey(u) === pinnedKey)
+        variantsOut = members.map((v) => {
+          const row = overlay.get(v.id);
+          const rowImages = Array.isArray(row?.images) ? row.images : [];
+          // PINNED beats convention. The pointer is only honoured while the
+          // photo is still on that row — a removed photo falls back to AUTO
+          // rather than rendering a dead URL.
+          const pinnedKey = row?.variant_cover_url ? imageKey(row.variant_cover_url) : null;
+          const pinned = pinnedKey
+            ? rowImages.find((u) => imageKey(u) === pinnedKey)
+            : undefined;
+          return {
+            ...v,
+            title: row?.title ?? v.title,
+            dimensions: row?.dimensions_raw !== undefined ? row.dimensions_raw : v.dimensions,
+            stockedQuantity: stockText(row, v.stockedQuantity),
+            imageUrl: (() => {
+              const match = v.imageUrl
+                ? rowImages.find((u) => imageKey(u) === imageKey(v.imageUrl!))
                 : undefined;
-              return {
-                ...v,
-                title: row?.title ?? v.title,
-                dimensions: row?.dimensions_raw ?? v.dimensions,
-                stockedQuantity: stockText(row, v.stockedQuantity),
-                imageUrl: (() => {
-                  const match = v.imageUrl
-                    ? rowImages.find((u) => imageKey(u) === imageKey(v.imageUrl!))
-                    : undefined;
-                  const url = pinned ?? match ?? rowImages[0] ?? v.imageUrl ?? null;
-                  return url ? bustUrl(url, row?.images_version ?? p.imagesVersion ?? 0) : null;
-                })(),
-                label: row?.variant_label !== undefined ? row.variant_label : (v.label ?? null),
-                pinned: !!pinned,
-                isLead: v.id === leadId,
-              };
-            });
+              const url = pinned ?? match ?? rowImages[0] ?? v.imageUrl ?? null;
+              return url ? bustUrl(url, row?.images_version ?? p.imagesVersion ?? 0) : null;
+            })(),
+            label: row?.variant_label !== undefined ? row.variant_label : (v.label ?? null),
+            pinned: !!pinned,
+            isLead: v.id === leadId,
+          };
+        });
+      }
+
+      // Owner-approved family cover: the Luna joint two-chair cutout lives on
+      // the lead RMS row as `LUNA 0.png`. It is also the Taupe row's first
+      // image, so the generic family merge classifies it as variant-owned.
+      // Promote that exact original after merging so neither a detail shot nor
+      // a single-chair variant can replace the joint family cover.
+      if (p.slug === "luna-arcing-dining-chairs") {
+        const isJointCover = (url: string) =>
+          /(?:^|\/)LUNA(?:%20|\+|\s)0\.png(?:\?|$)/i.test(url);
+        const jointCover =
+          baseImages.find((img) => isJointCover(img.url)) ??
+          (overlay.get(p.id)?.images ?? []).find(isJointCover);
+        if (jointCover) {
+          const promoted =
+            typeof jointCover === "string"
+              ? {
+                  url: jointCover,
+                  position: 0,
+                  isHero: true,
+                  inferredFilename: null,
+                  altText: p.title,
+                }
+              : jointCover;
+          baseImages = [promoted, ...baseImages.filter((img) => !isJointCover(img.url))].map(
+            (img, index) => ({ ...img, position: index, isHero: index === 0 }),
+          );
         }
+      }
 
-        // Owner-approved family cover: the Luna joint two-chair cutout lives on
-        // the lead RMS row as `LUNA 0.png`. It is also the Taupe row's first
-        // image, so the generic family merge classifies it as variant-owned.
-        // Promote that exact original after merging so neither a detail shot nor
-        // a single-chair variant can replace the joint family cover.
-        if (p.slug === "luna-arcing-dining-chairs") {
-          const isJointCover = (url: string) =>
-            /(?:^|\/)LUNA(?:%20|\+|\s)0\.png(?:\?|$)/i.test(url);
-          const jointCover =
-            baseImages.find((img) => isJointCover(img.url)) ??
-            (overlay.get(p.id)?.images ?? []).find(isJointCover);
-          if (jointCover) {
-            const promoted =
-              typeof jointCover === "string"
-                ? {
-                    url: jointCover,
-                    position: 0,
-                    isHero: true,
-                    inferredFilename: null,
-                    altText: p.title,
-                  }
-                : jointCover;
-            baseImages = [promoted, ...baseImages.filter((img) => !isJointCover(img.url))].map(
-              (img, index) => ({ ...img, position: index, isHero: index === 0 }),
-            );
-          }
-        }
+      // NOTE: AI-upscaled covers are intentionally NOT used as the hero image.
+      // The upscaler baked in opaque backdrops and invented cast shadows, which
+      // read as grey boxes next to the transparent cutouts everywhere else.
+      // The original product photo is the source of truth for slot 0.
 
-        // NOTE: AI-upscaled covers are intentionally NOT used as the hero image.
-        // The upscaler baked in opaque backdrops and invented cast shadows, which
-        // read as grey boxes next to the transparent cutouts everywhere else.
-        // The original product photo is the source of truth for slot 0.
+      baseImages = coverFirst(baseImages);
+      // Live edit time beats bake time. Frozen busters were how a re-uploaded
+      // photo at the same URL kept serving the old bytes.
+      const v = Math.max(live?.images_version ?? 0, p.imagesVersion ?? 0);
+      const indexedImages = baseImages.map((img, index) => ({ ...img, position: index, isHero: index === 0 }));
+      const images = v ? bustImages(indexedImages, v) : indexedImages;
+      return {
+        ...p,
+        id: leadId,
+        editorialOrder: eo,
+        cardBackgroundUrl: live?.card_background_url ?? (leadId === p.id ? p.cardBackgroundUrl : null) ?? null,
+        coverFocalX: live?.cover_focal_x ?? (leadId === p.id ? p.coverFocalX : null) ?? null,
+        coverFocalY: live?.cover_focal_y ?? (leadId === p.id ? p.coverFocalY : null) ?? null,
+        coverFramedUrl: live?.cover_framed_url ?? (leadId === p.id ? p.coverFramedUrl : null) ?? null,
+        collectionSlug: live?.collection_slug ?? p.collectionSlug ?? null,
+        declaredCategory: live?.category_slug ?? p.declaredCategory ?? null,
+        // TEXT FIELDS — these used to be applied only to products that were
+        // created after the last bake, so an admin edit to an EXISTING
+        // product's name, notes, dimensions or stock never reached the live
+        // site until someone re-ran scripts/bake-catalog.mjs. That is the
+        // "I saved it and the site didn't change" report. Overlay wins when
+        // the row has a value; baked stays the fallback.
+        title: hasFamily ? (familyTitle?.trim() || p.title) : (live?.title ?? p.title),
+        description: live?.description ?? p.description ?? null,
+        dimensions: live?.dimensions_raw !== undefined
+          ? live.dimensions_raw
+          : (effectiveLead?.dimensions ?? p.dimensions ?? null),
+        stockedQuantity: stockText(live, effectiveLead?.stockedQuantity ?? p.stockedQuantity ?? null),
+        // Hiding a piece has to reach the public site too; the baked filter
+        // runs before this merge, so without an override an unpublish only
+        // took effect at the next bake. Filtered immediately below.
+        publicReady: hasFamily ? members.length > 0 : (live?.public_ready ?? p.publicReady),
+        images,
+        primaryImage: images[0] ?? null,
+        imageCount: images.length,
+        variants: variantsOut,
+        // Axis override: turning a family on in /admin/variants must reach the
+        // site at Publish, not only at the next bake.
+        optionName:
+          familyMeta?.family_option_name !== undefined
+            ? familyMeta.family_option_name
+            : live?.family_option_name !== undefined
+              ? live.family_option_name
+              : (p.optionName ?? null),
+        ownerSubcategory: live?.subcategory_slug ?? p.ownerSubcategory ?? null,
+      };
+    })
+    .filter((p) => p.publicReady !== false && !isTestArtifact({ title: p.title, id: p.id }));
 
-        baseImages = coverFirst(baseImages);
-        // Live edit time beats bake time. Frozen busters were how a re-uploaded
-        // photo at the same URL kept serving the old bytes.
-        const v = Math.max(live?.images_version ?? 0, p.imagesVersion ?? 0);
-        const images = v ? bustImages(baseImages, v) : baseImages;
-        return {
-          ...p,
-          id: leadId,
-          editorialOrder: eo,
-          cardBackgroundUrl: live?.card_background_url ?? p.cardBackgroundUrl ?? null,
-          coverFocalX: live?.cover_focal_x ?? p.coverFocalX ?? null,
-          coverFocalY: live?.cover_focal_y ?? p.coverFocalY ?? null,
-          coverFramedUrl: live?.cover_framed_url ?? p.coverFramedUrl ?? null,
-          collectionSlug: live?.collection_slug ?? p.collectionSlug ?? null,
-          declaredCategory: live?.category_slug ?? p.declaredCategory ?? null,
-          // TEXT FIELDS — these used to be applied only to products that were
-          // created after the last bake, so an admin edit to an EXISTING
-          // product's name, notes, dimensions or stock never reached the live
-          // site until someone re-ran scripts/bake-catalog.mjs. That is the
-          // "I saved it and the site didn't change" report. Overlay wins when
-          // the row has a value; baked stays the fallback.
-          title: hasFamily ? (familyTitle?.trim() || p.title) : (live?.title ?? p.title),
-          description: live?.description ?? p.description ?? null,
-          dimensions: live?.dimensions_raw !== undefined
-            ? live.dimensions_raw
-            : (effectiveLead?.dimensions ?? p.dimensions ?? null),
-          stockedQuantity: stockText(live, effectiveLead?.stockedQuantity ?? p.stockedQuantity ?? null),
-          // Hiding a piece has to reach the public site too; the baked filter
-          // runs before this merge, so without an override an unpublish only
-          // took effect at the next bake. Filtered immediately below.
-          publicReady: hasFamily ? members.length > 0 : (live?.public_ready ?? p.publicReady),
-          images,
-          primaryImage: images[0] ?? null,
-          imageCount: images.length,
-          variants: variantsOut,
-          // Axis override: turning a family on in /admin/variants must reach the
-          // site at Publish, not only at the next bake.
-          optionName:
-            familyMeta?.family_option_name !== undefined
-              ? familyMeta.family_option_name
-              : live?.family_option_name !== undefined
-                ? live.family_option_name
-                : (p.optionName ?? null),
-          ownerSubcategory: live?.subcategory_slug ?? p.ownerSubcategory ?? null,
-        };
-      })
-      .filter((p) => p.publicReady !== false && !isTestArtifact({ title: p.title, id: p.id }));
+  // Products added since the last bake exist only in the overlay. Append
+  // them so /admin → New product → Publish is enough to go live.
+  //
+  // "known" must also cover variant rows folded into family tiles at bake
+  // time — they are public-ready with images, so without this they would
+  // reappear as duplicate standalone tiles.
+  const additions: CollectionProduct[] = [];
+  for (const [rmsId, live] of overlay) {
+    if (known.has(rmsId)) continue;
+    if (isTestArtifact({ title: live.title, rms_id: rmsId })) continue;
+    if (live.public_ready !== true) continue;
+    if (!live.title || !live.category) continue;
+    const urls = Array.isArray(live.images) ? live.images : [];
+    const imgs: CollectionImage[] = urls.map((url, i) => ({
+      url,
+      position: i,
+      isHero: i === 0,
+      inferredFilename: null,
+      altText: null,
+    }));
+    if (imgs.length === 0) continue;
+    additions.push({
+      id: rmsId,
+      sourceUrl: "",
+      slug: live.slug ?? rmsId,
+      categorySlug: live.category,
+      displayCategory:
+        base.facets.find((f) => f.slug === live.category)?.display ?? live.category,
+      title: live.title,
+      description: live.description ?? null,
+      dimensions: live.dimensions_raw ?? null,
+      stockedQuantity: stockText(live),
+      isCustomOrder: false,
+      confidence: 1,
+      needsManualReview: false,
+      images: imgs,
+      primaryImage: imgs[0],
+      imageCount: imgs.length,
+      publicReady: true,
+      scrapedOrder: Number.MAX_SAFE_INTEGER,
+      subcategory: null,
+      ownerSubcategory: live.subcategory_slug ?? null,
+      ownerSiteRank: null,
+      editorialOrder: live.editorial_order ?? null,
+      cardBackgroundUrl: live.card_background_url ?? null,
+      coverFocalX: live.cover_focal_x ?? null,
+      coverFocalY: live.cover_focal_y ?? null,
+      coverFramedUrl: live.cover_framed_url ?? null,
+      collectionSlug: live.collection_slug ?? null,
+      declaredCategory: live.category_slug ?? null,
+    });
+  }
 
-    // Products added since the last bake exist only in the overlay. Append
-    // them so /admin → New product → Publish is enough to go live.
-    //
-    // "known" must also cover variant rows folded into family tiles at bake
-    // time — they are public-ready with images, so without this they would
-    // reappear as duplicate standalone tiles.
-    const additions: CollectionProduct[] = [];
-    for (const [rmsId, live] of overlay) {
-      if (known.has(rmsId)) continue;
-      if (isTestArtifact({ title: live.title, rms_id: rmsId })) continue;
-      if (live.public_ready !== true) continue;
-      if (!live.title || !live.category) continue;
-      const urls = Array.isArray(live.images) ? live.images : [];
-      const imgs: CollectionImage[] = urls.map((url, i) => ({
-        url,
-        position: i,
-        isHero: i === 0,
-        inferredFilename: null,
-        altText: null,
-      }));
-      if (imgs.length === 0) continue;
-      additions.push({
-        id: rmsId,
-        sourceUrl: "",
-        slug: live.slug ?? rmsId,
-        categorySlug: live.category,
-        displayCategory:
-          base.facets.find((f) => f.slug === live.category)?.display ?? live.category,
-        title: live.title,
-        description: live.description ?? null,
-        dimensions: live.dimensions_raw ?? null,
-        stockedQuantity: stockText(live),
-        isCustomOrder: false,
-        confidence: 1,
-        needsManualReview: false,
-        images: imgs,
-        primaryImage: imgs[0],
-        imageCount: imgs.length,
-        publicReady: true,
-        scrapedOrder: Number.MAX_SAFE_INTEGER,
-        subcategory: null,
-        ownerSubcategory: live.subcategory_slug ?? null,
-        ownerSiteRank: null,
-        editorialOrder: live.editorial_order ?? null,
-        cardBackgroundUrl: live.card_background_url ?? null,
-        coverFocalX: live.cover_focal_x ?? null,
-        coverFocalY: live.cover_focal_y ?? null,
-        coverFramedUrl: live.cover_framed_url ?? null,
-        collectionSlug: live.collection_slug ?? null,
-        declaredCategory: live.category_slug ?? null,
-      });
-    }
+  const all = additions.length > 0 ? [...products, ...additions] : products;
+  const facets =
+    additions.length > 0
+      ? base.facets.map((f) => ({
+          ...f,
+          count: f.count + additions.filter((a) => a.categorySlug === f.slug).length,
+        }))
+      : base.facets;
 
-    const all = additions.length > 0 ? [...products, ...additions] : products;
-    const facets =
-      additions.length > 0
-        ? base.facets.map((f) => ({
-            ...f,
-            count: f.count + additions.filter((a) => a.categorySlug === f.slug).length,
-          }))
-        : base.facets;
+  // Tombstones last: suppression must see the merged tile AND its merged
+  // variants[], and a tombstoned lead promotes its next surviving sibling.
+  const live = applyTombstones(all, deleted);
 
-    // Tombstones last: suppression must see the merged tile AND its merged
-    // variants[], and a tombstoned lead promotes its next surviving sibling.
-    const live = applyTombstones(all, deleted);
-
-    return { products: live, facets, total: live.length };
+  return { products: live, facets, total: live.length };
 }
 
 /** Stock text for a tile/PDP. The owner types a plain number in the admin;
@@ -634,11 +657,8 @@ async function fetchLiveOverlay(): Promise<{
 
   // Fast path: single request for the published overlay snapshot written
   // by /admin/photos → Publish. One JSON fetch, CDN-cacheable, no pagination.
-  // Cache "snapshot missing" in sessionStorage so we don't spam 400s on
-  // every route change until an admin clicks Publish for the first time.
-  // Always retry the manifest; a successful publish may have happened since a prior miss.
-  const missing = false;
-  if (!missing) {
+  // Retry the manifest after a prior miss: a successful publish may now exist.
+  {
     try {
       const base = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
         ?.VITE_SUPABASE_URL;
@@ -646,7 +666,7 @@ async function fetchLiveOverlay(): Promise<{
         // Resolve manifest pointer first, then fetch the immutable overlay blob.
         // Manifest is tiny + short-TTL; blob is immutable + long-TTL.
         const manRes = await fetch(
-          `${base}/storage/v1/object/public/squarespace-mirror/catalog/manifest.json?t=${Math.floor(Date.now() / 60000)}`,
+          `${base}/storage/v1/object/public/squarespace-mirror/catalog/manifest.json?t=${Math.max(manifestNonce, Math.floor(Date.now() / 60_000) * 60_000)}`,
           { cache: "no-cache" },
         );
         if (manRes.ok) {
@@ -760,9 +780,11 @@ async function fetchLiveOverlay(): Promise<{
  *  the editorial_order overlay. Used by /admin/photos after a reorder save. */
 export function invalidateCollectionCatalog(): void {
   cacheGeneration += 1;
+  manifestNonce = Date.now();
   cached = null;
   cachedAt = 0;
   loadPromise = null;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("hive:catalog-invalidated"));
 }
 
 /**
