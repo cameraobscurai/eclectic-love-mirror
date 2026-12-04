@@ -1057,6 +1057,7 @@ export function ProductEditDrawer({
   categoryPriceStats = {},
   onSave,
   onClose,
+  onOpenMember,
   onOpenPhotos,
   liveUrl,
   sketch,
@@ -1077,6 +1078,7 @@ export function ProductEditDrawer({
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [pendingMember, setPendingMember] = useState<string | null>(null);
   const isAdmin = role === "admin";
   const readiness = computeReadiness(draft.values, product);
   const isDraftStatus = draft.values.status === "draft";
@@ -1170,11 +1172,27 @@ export function ProductEditDrawer({
     };
   }, []);
 
-  const requestClose = () => (draft.dirtyCount > 0 ? setConfirmDiscard(true) : onClose());
+  const requestClose = () => {
+    if (saving) return;
+    setPendingMember(null);
+    if (draft.dirtyCount > 0) setConfirmDiscard(true);
+    else onClose();
+  };
+  const requestMember = (id: string) => {
+    if (!onOpenMember || id === product?.id || saving) return;
+    if (draft.dirtyCount > 0) {
+      setPendingMember(id);
+      setConfirmDiscard(true);
+    } else onOpenMember(id);
+  };
+  const finishTransition = () => {
+    if (pendingMember) onOpenMember?.(pendingMember);
+    else onClose();
+  };
   requestCloseRef.current = requestClose;
 
   const save = async () => {
-    if (draft.hasErrors || draft.dirtyCount === 0 || saving) return;
+    if (draft.hasErrors || draft.dirtyCount === 0 || saving) return false;
     setSaving(true);
     try {
       await onSave(draft.buildPatch());
@@ -1182,10 +1200,12 @@ export function ProductEditDrawer({
       setConfirmDiscard(false);
       toast.success("Saved");
       markPublishPending();
+      return true;
     } catch (err) {
       // Never fail silently — a save that didn't land must be visible.
       const msg = err instanceof Error ? err.message : String(err ?? "Save failed");
       toast.error("Save failed — your edits are still here", { description: msg });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1482,7 +1502,10 @@ export function ProductEditDrawer({
                   return (
                     <section key={g.id} style={{ marginBottom: 34 }}>
                       <SectionHeader>{g.title}</SectionHeader>
-                      <FamilyBoard itemId={product.id as string} />
+                      <FamilyBoard
+                        itemId={product.id as string}
+                        onOpenMember={onOpenMember ? requestMember : undefined}
+                      />
                       <ImageOrderEditor
                         embedded
                         item={{
@@ -1631,7 +1654,11 @@ export function ProductEditDrawer({
               </p>
               <div className="flex gap-2">
                 <button
-                  onClick={() => setConfirmDiscard(false)}
+                  disabled={saving}
+                  onClick={() => {
+                    setConfirmDiscard(false);
+                    setPendingMember(null);
+                  }}
                   style={{
                     ...micro(10, T.trackLabel, T.charcoal),
                     background: "none",
@@ -1643,10 +1670,11 @@ export function ProductEditDrawer({
                   Keep editing
                 </button>
                 <button
+                  disabled={saving}
                   onClick={() => {
                     draft.reset();
                     setConfirmDiscard(false);
-                    onClose();
+                    finishTransition();
                   }}
                   style={{
                     ...micro(10, T.trackLabel, T.paper),
@@ -1656,7 +1684,21 @@ export function ProductEditDrawer({
                     cursor: "pointer",
                   }}
                 >
-                  Discard & close
+                  {pendingMember ? "Discard & switch" : "Discard & close"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || draft.hasErrors}
+                  onClick={async () => {
+                    if (await save()) finishTransition();
+                  }}
+                  style={{
+                    ...micro(10, T.trackLabel, T.paper),
+                    background: T.charcoal,
+                    padding: "9px 14px",
+                  }}
+                >
+                  {pendingMember ? "Save & switch" : "Save & close"}
                 </button>
               </div>
             </div>
