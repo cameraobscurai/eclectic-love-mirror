@@ -290,8 +290,11 @@ function RelatedRail({
               </button>
               <button
                 type="button"
-                onClick={() => inquiry.toggle(p.id)}
-                aria-label={added ? `Remove ${p.title} from inquiry` : `Add ${p.title} to inquiry`}
+                onClick={() => {
+                  if ((p.variants?.length ?? 0) > 1) openQuickView(p.slug ?? p.id);
+                  else inquiry.toggle(p.id);
+                }}
+                aria-label={(p.variants?.length ?? 0) > 1 ? `Choose a piece from ${p.title}` : added ? `Remove ${p.title} from inquiry` : `Add ${p.title} to inquiry`}
                 title={added ? "In your inquiry" : "Add to inquiry"}
                 className={`absolute top-2 right-2 h-8 w-8 flex items-center justify-center text-sm leading-none border transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-foreground/40 ${
                   added
