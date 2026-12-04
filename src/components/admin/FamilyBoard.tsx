@@ -134,7 +134,7 @@ export function FamilyBoard({
     );
   }
   if (!family.option_name) {
-    warnings.push("No option name yet, so this tile keeps its plain photo gallery on the site.");
+    warnings.push("No option name yet — the website uses the individual item names.");
   }
 
   const patchMember = (next: FamilyMember) =>
