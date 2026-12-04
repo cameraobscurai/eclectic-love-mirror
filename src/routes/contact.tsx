@@ -60,6 +60,8 @@ export const Route = createFileRoute("/contact")({
       { property: "og:url", content: "https://eclectichive.com/contact" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
+      { name: "twitter:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
     ],
     links: [{ rel: "canonical", href: "https://eclectichive.com/contact" }],
   }),

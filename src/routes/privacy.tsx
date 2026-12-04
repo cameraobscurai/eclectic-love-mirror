@@ -25,6 +25,8 @@ export const Route = createFileRoute("/privacy")({
       { property: "og:url", content: "https://eclectichive.com/privacy" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
+      { name: "twitter:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
     ],
     links: [{ rel: "canonical", href: "https://eclectichive.com/privacy" }],
   }),

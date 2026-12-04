@@ -41,6 +41,8 @@ export const Route = createFileRoute("/compose")({
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://eclectichive.com/compose" },
       { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
+      { name: "twitter:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
       {
         property: "og:description",
         content:
