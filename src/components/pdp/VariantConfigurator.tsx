@@ -53,11 +53,13 @@ export function VariantConfigurator({
   variants,
   selected,
   onSelect,
+  useItemNames = false,
 }: {
   optionName: string;
   variants: ProductVariant[];
   selected: ProductVariant | null;
   onSelect: (v: ProductVariant) => void;
+  useItemNames?: boolean;
 }) {
   if (variants.length < 2) return null;
 
@@ -68,10 +70,10 @@ export function VariantConfigurator({
       </span>
       <div className="flex flex-wrap gap-2" role="group" aria-label={optionName}>
         {variants.map((v) => {
-          const isActive = selected ? variantKey(selected) === variantKey(v) : false;
+          const isActive = selected?.id === v.id;
           return (
             <button
-              key={variantKey(v)}
+              key={v.id}
               type="button"
               onClick={() => onSelect(v)}
               aria-pressed={isActive}
@@ -82,7 +84,7 @@ export function VariantConfigurator({
                   : "border-foreground/25 text-foreground/75 hover:border-foreground/60 hover:text-foreground",
               )}
             >
-              {v.label}
+              {useItemNames ? v.title : v.label || v.title}
             </button>
           );
         })}
