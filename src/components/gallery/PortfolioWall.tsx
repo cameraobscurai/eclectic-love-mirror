@@ -30,7 +30,7 @@ const DESKTOP_STEP = 24;
 const MOBILE_INITIAL = 10;
 const MOBILE_STEP = 10;
 const MAX_PER_PROJECT = 6;
-const EAGER_COUNT = 10;
+const EAGER_COUNT = 0;
 
 interface Plate {
   key: string;
@@ -100,7 +100,9 @@ function PlateTile({ plate, index }: { plate: Plate; index: number }) {
         sizes="(min-width: 1024px) 19vw, (min-width: 640px) 32vw, 50vw"
         alt={plate.alt}
         loading={eager ? "eager" : "lazy"}
-        fetchPriority={index < 5 ? "high" : "low"}
+        fetchPriority="low"
+        width={900}
+        height={1125}
         decoding="async"
         draggable={false}
         onLoad={() => setReady(true)}

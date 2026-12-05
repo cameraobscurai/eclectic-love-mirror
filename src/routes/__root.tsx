@@ -87,10 +87,7 @@ export const Route = createRootRoute({
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Cormorant:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&display=swap",
-      },
+      // Loaded non-blocking from RootShell with the same font URL.
       // Preload Saol so it's fetched before first paint and we never
       // flash a fallback serif. `as: "font"` + `crossOrigin: "anonymous"`
       // are required for the browser to actually use the preload.
@@ -140,6 +137,9 @@ export const Route = createRootRoute({
 // hover, which previously caused /collection (~900 tiles) to spin up on
 // cursor pass and starve the active route. Legacy redirect routes are
 // also excluded so we never prerender a page whose only job is to bounce.
+const GOOGLE_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Cormorant:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&display=swap";
+
 const SPECULATION_RULES = JSON.stringify({
   prerender: [
     {
@@ -163,14 +163,25 @@ function RootShell({ children }: { children: React.ReactNode }) {
     <html lang="en" className="bg-charcoal">
       <head>
         <HeadContent />
+        <link
+          rel="stylesheet"
+          href={GOOGLE_FONTS_HREF}
+          media="print"
+          id="hive-google-fonts"
+          // The load listener intentionally changes only media before hydration.
+          suppressHydrationWarning
+        />
+        <script dangerouslySetInnerHTML={{ __html: "(function(){var l=document.getElementById('hive-google-fonts');if(!l)return;l.addEventListener('load',function(){l.media='all'},{once:true});if(l.sheet)l.media='all'})()" }} />
+        <noscript>
+          <link rel="stylesheet" href={GOOGLE_FONTS_HREF} />
+        </noscript>
         <script type="speculationrules" dangerouslySetInnerHTML={{ __html: SPECULATION_RULES }} />
       </head>
       <body className="antialiased">
         {children}
-        <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: false });`,
+            __html: `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: false });(function(){function l(){var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}';document.head.appendChild(s)}window.addEventListener('load',function(){'requestIdleCallback' in window?requestIdleCallback(l,{timeout:3000}):setTimeout(l,1)},{once:true})})();`,
           }}
         />
         <Scripts />

@@ -1,6 +1,7 @@
-import { useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import type { GalleryProject } from "@/content/gallery-projects";
 import { renderUrl, renderSrcSet } from "@/lib/storage-image";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { prefetchImage } from "@/lib/prefetch-image";
 import { CrossfadeImage } from "@/components/gallery/CrossfadeImage";
 
@@ -10,6 +11,15 @@ interface GalleryIndexProps {
 }
 
 export function GalleryIndex({ projects, onOpen }: GalleryIndexProps) {
+  const { ref: previewFrameRef, near: previewNear } = useNearViewport<HTMLElement>();
+  const [desktopPreview, setDesktopPreview] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktopPreview(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
   // Cursor-following thumbnail preview (desktop ≥ lg only).
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
@@ -141,7 +151,7 @@ export function GalleryIndex({ projects, onOpen }: GalleryIndexProps) {
 
           {/* Editorial preview — desktop only, sticks beside the index.
               Reflects the hovered project; defaults to Dunton when idle. */}
-          <aside aria-hidden className="hidden lg:block lg:sticky lg:top-24">
+          <aside ref={previewFrameRef} aria-hidden className="hidden lg:block lg:sticky lg:top-24">
             {(() => {
               const activeProject =
                 hoverProject && !hoverProject.pending ? hoverProject : projects[0];
@@ -154,7 +164,7 @@ export function GalleryIndex({ projects, onOpen }: GalleryIndexProps) {
                 isStorage && !isVideo ? renderUrl(heroSrc, { width: 900, quality: 72 }) : heroSrc;
               return (
                 <div className="relative w-full h-[calc(100vh-8rem)] overflow-hidden bg-charcoal ring-1 ring-cream/10">
-                  {isVideo ? (
+                  {desktopPreview && previewNear && (isVideo ? (
                     <video
                       key={heroSrc}
                       src={heroSrc}
@@ -172,7 +182,7 @@ export function GalleryIndex({ projects, onOpen }: GalleryIndexProps) {
                       src={displaySrc}
                       className="absolute inset-0 h-full w-full object-cover"
                     />
-                  )}
+                  ))}
                   <div className="absolute inset-x-0 top-0 p-6 bg-gradient-to-b from-charcoal/70 to-transparent">
                     <p className="text-[10px] uppercase tracking-[0.32em] text-cream/70">
                       {hoverProject ? "In focus" : "In motion"}

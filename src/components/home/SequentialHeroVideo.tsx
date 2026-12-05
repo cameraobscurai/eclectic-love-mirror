@@ -119,6 +119,7 @@ export function SequentialHeroVideo() {
           clip={current}
           loading="eager"
           fetchPriority="high"
+          sizes="100vw"
           className="h-full w-full"
         />
       </div>
@@ -129,7 +130,7 @@ export function SequentialHeroVideo() {
           key={current.id}
           className="absolute inset-0 h-full w-full object-cover"
           src={current.src?.mp4}
-          poster={current.poster}
+          poster={current.posterAvif ?? current.posterWebp ?? current.poster}
           autoPlay
           muted={muted}
           playsInline

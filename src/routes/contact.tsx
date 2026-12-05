@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useInquiry } from "@/hooks/use-inquiry";
 import { withCdnWidth } from "@/lib/image-url";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { analytics } from "@/lib/analytics";
 import { getCollectionCatalog } from "@/lib/phase3-catalog";
 
@@ -76,6 +77,15 @@ interface SelectedPiece {
 }
 
 function ContactPage() {
+  const { ref: videoFrameRef, near: videoNear } = useNearViewport<HTMLDivElement>();
+  const [desktopVideo, setDesktopVideo] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktopVideo(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
   const { ids: storeIds, clear: clearInquiry, remove: removeFromInquiry } = useInquiry();
 
   // Merge URL ?items=… with local inquiry store. URL wins for ordering.
@@ -490,19 +500,20 @@ function ContactPage() {
 
             {/* Editorial video accent — desktop only */}
             <div
+              ref={videoFrameRef}
               aria-hidden
               className="hidden lg:block mt-12 relative aspect-[4/5] w-full max-w-md overflow-hidden bg-charcoal ring-1 ring-charcoal/10"
             >
-              <video
+              {desktopVideo && videoNear && <video
                 src="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.mp4"
-                poster="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.jpg"
+                poster={withCdnWidth("https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.jpg", 900)}
                 autoPlay
                 muted
                 loop
                 playsInline
-                preload="metadata"
+                preload="none"
                 className="absolute inset-0 h-full w-full object-cover"
-              />
+              />}
             </div>
           </aside>
 
@@ -644,6 +655,8 @@ function ContactPage() {
                                   {thumb ? (
                                     <img
                                       src={thumb}
+                                      width={56}
+                                      height={56}
                                       alt=""
                                       loading="lazy"
                                       decoding="async"

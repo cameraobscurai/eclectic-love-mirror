@@ -83,7 +83,7 @@ function preloadGridImage(src: string) {
   link.rel = "preload";
   link.as = "image";
   link.href = src;
-  link.fetchPriority = "high";
+  link.fetchPriority = "auto";
   document.head.appendChild(link);
 }
 
@@ -276,7 +276,7 @@ function TonalCell({
               height={600}
               loading={priority ? "eager" : "lazy"}
               decoding="async"
-              {...({ fetchPriority: priority ? "high" : "auto" } as Record<string, string>)}
+              {...({ fetchPriority: "auto" } as Record<string, string>)}
               draggable={false}
               className="absolute inset-0 h-full w-full object-contain transition-transform duration-[260ms] ease-out"
             />

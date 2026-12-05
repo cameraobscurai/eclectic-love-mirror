@@ -11,7 +11,7 @@
 //     the whole media group.
 
 import { useEffect, useState } from "react";
-import { withCdnWidth } from "@/lib/image-url";
+import { buildCdnSrcSet, withCdnWidth } from "@/lib/image-url";
 import { cn } from "@/lib/utils";
 import type { CollectionProduct } from "@/lib/phase3-catalog";
 import { NormalizedProductImage } from "@/components/collection/NormalizedProductImage";
@@ -93,6 +93,8 @@ export function ProductStage({ product, className, onOpenLightbox, activeImageUr
                 key={active.url}
                 data-pdp-hero-img
                 src={withCdnWidth(active.url, 1200)}
+                srcSet={buildCdnSrcSet(active.url, [600, 900, 1200]) || undefined}
+                sizes="(min-width: 640px) 560px, 100vw"
                 alt={active.altText ?? product.title}
                 frameAspect={4 / 3}
                 fit={heroFit}
@@ -148,6 +150,10 @@ export function ProductStage({ product, className, onOpenLightbox, activeImageUr
                 >
                   <img
                     src={withCdnWidth(im.url, 600)}
+                    srcSet={buildCdnSrcSet(im.url, [240, 400, 600]) || undefined}
+                    sizes="(min-width: 768px) 140px, 25vw"
+                    width={600}
+                    height={600}
                     alt={im.altText ?? `${product.title} — view ${i + 1}`}
                     className={cn(
                       "absolute inset-0 w-full h-full object-contain p-3 md:p-4",

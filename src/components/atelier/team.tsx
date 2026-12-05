@@ -120,8 +120,7 @@ export function AtelierTeam() {
                 }
                 alt={showImage ? member.image!.alt : `Portrait slot for ${member.name}`}
                 sizes="(min-width: 1024px) 320px, (min-width: 768px) 26vw, 46vw"
-                lazy={false}
-                fetchPriority={isFirstRow ? "high" : "low"}
+                fetchPriority={isFirstRow ? "auto" : "low"}
                 prefetchMargin="2000px"
                 className={member.imageClassName}
               />

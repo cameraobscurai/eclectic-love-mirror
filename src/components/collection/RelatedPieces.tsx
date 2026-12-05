@@ -16,6 +16,7 @@
 // a client can assemble a lounge from one page instead of six round-trips.
 
 import { useEffect, useState } from "react";
+import { withCdnWidth } from "@/lib/image-url";
 
 import { getCollectionCatalog, type CollectionProduct } from "@/lib/phase3-catalog";
 import { useInquiry } from "@/hooks/use-inquiry";
@@ -275,7 +276,9 @@ function RelatedRail({
                 <div className="aspect-[4/5] bg-muted/30 overflow-hidden mb-3">
                   {img ? (
                     <img
-                      src={img}
+                      src={withCdnWidth(img, 480)}
+                      width={480}
+                      height={600}
                       alt={p.primaryImage?.altText || p.title}
                       loading="lazy"
                       decoding="async"

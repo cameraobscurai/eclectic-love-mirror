@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { Check, Plus } from "lucide-react";
+import { withCdnWidth } from "@/lib/image-url";
 import catalog from "@/data/inventory/current_catalog.json";
 import { usePublishQuickViewCatalog } from "@/components/collection/quick-view-context";
 import type { CollectionProduct } from "@/lib/phase3-catalog";
@@ -53,7 +54,10 @@ export function ShopTheLookRail({ slugs }: ShopTheLookRailProps) {
               >
                 {p.primaryImage?.url && (
                   <img
-                    src={p.primaryImage.url}
+                    src={withCdnWidth(p.primaryImage.url, 240)}
+                    width={240}
+                    height={320}
+                    decoding="async"
                     alt={p.title ?? p.slug}
                     loading="lazy"
                     className="h-full w-full object-cover"

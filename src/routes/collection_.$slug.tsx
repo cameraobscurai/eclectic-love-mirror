@@ -285,6 +285,8 @@ function ParentLandingPage({ parent }: { parent: ParentId }) {
   const label = PARENT_LABELS[parent];
   const desc = PARENT_DESCRIPTIONS[parent];
   const img = absoluteCover(parent);
+  const heroGroup = PARENT_HERO_GROUP[parent];
+  const heroPicture = heroGroup ? CATEGORY_COVERS[heroGroup] : undefined;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -297,6 +299,9 @@ function ParentLandingPage({ parent }: { parent: ParentId }) {
         {img && (
           <img
             src={img}
+            width={heroPicture?.img.w}
+            height={heroPicture?.img.h}
+            fetchPriority="high"
             alt={`${label} — Eclectic Hive`}
             className="w-full max-w-2xl mx-auto h-auto object-contain mb-10"
             loading="eager"

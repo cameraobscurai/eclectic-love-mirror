@@ -13,7 +13,7 @@ import {
   type GalleryProject,
 } from "@/content/gallery-projects";
 import pressLogos from "@/assets/press-logos-transparent.webp";
-import { STORAGE_ORIGIN, renderUrl } from "@/lib/storage-image";
+import { STORAGE_ORIGIN, renderSrcSet, renderUrl } from "@/lib/storage-image";
 import { gallerySlug } from "@/lib/gallery-orders";
 import { useOrderedGalleryProjects } from "@/hooks/use-gallery-projects";
 
@@ -129,7 +129,9 @@ export const Route = createFileRoute("/gallery")({
         {
           rel: "preload",
           as: "image" as const,
-          href: ogImage,
+          href: renderUrl(galleryProjects[0].heroImage.src, { width: 1200, quality: 72 }),
+          imageSrcSet: renderSrcSet(galleryProjects[0].heroImage.src, [800, 1200, 1600], 72),
+          imageSizes: "(min-width: 1280px) 40vw, (min-width: 1024px) 45vw, (min-width: 768px) 60vw, 85vw",
           fetchPriority: "high" as const,
         },
         ...(STORAGE_ORIGIN
@@ -280,6 +282,8 @@ function GalleryPage() {
                     src={pressLogos}
                     alt="Featured in Elle, Harper's Bazaar, The Knot, Vogue, Martha Stewart Weddings, and Brides"
                     className="w-full h-auto object-contain select-none mx-auto opacity-90"
+                    width={1600}
+                    height={397}
                     loading="lazy"
                     decoding="async"
                     draggable={false}

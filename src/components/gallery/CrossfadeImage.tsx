@@ -92,6 +92,8 @@ export function CrossfadeImage({
             sizes={layer.srcSet ? sizes : undefined}
             alt={isIncoming || layers.length === 1 ? alt : ""}
             draggable={false}
+            loading="lazy"
+            decoding="async"
             className={`${className} motion-reduce:transition-none`}
             style={{
               opacity: isIncoming ? 1 : layers.length > 1 ? 0 : 1,
