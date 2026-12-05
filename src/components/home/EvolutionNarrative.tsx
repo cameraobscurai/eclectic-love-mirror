@@ -41,64 +41,77 @@ const LINES: Line[] = [
 // ─────────────────────────────────────────────────────────────────────────
 // ANIMATION SCHEDULE — single source of truth.
 //
-// Total scroll budget = LINES.length * STEP_VH + tail. Section is pinned
-// (sticky) for the entire run. Progress (0→1) is normalized across that
-// budget, then split into three phases:
+// The wave is a reading cursor that travels down the poem at a constant
+// pace per pixel of scroll. Both ends are anchored to MEASURED geometry,
+// so every viewport gets the same choreography:
 //
-//   ┌─────────────┬──────────────────────────────────────┬───────────────┐
-//   │   ENTER     │              READ (HOLD)             │   CONTINUE    │
-//   │  0 → 0.10   │            0.10 → 0.82               │  0.82 → 1.00  │
-//   └─────────────┴──────────────────────────────────────┴───────────────┘
+//   START  the poem's first line rises to READ_ANCHOR (fraction of the
+//          viewport height) on its way up — the wave begins while the
+//          block is still travelling, and carries straight through the
+//          pin with no change of pace.
+//   END    the closer line locks bright exactly BEAT before the sticky
+//          releases. The section's height is derived from that, so there
+//          is never pinned scroll with nothing happening.
 //
-//   ENTER (10%): section pins to top of viewport. Eyebrow rule + label
-//     fade in. Manifesto column lifts from y+8 → y0 and goes from 0 → 1
-//     opacity as a block (lines themselves still dim). Reader is given a
-//     beat to settle before reading begins.
+//   ┌────────┬───────────────────────────────────────────────┬────────┐
+//   │ ENTER  │                 READ (wave)                   │  BEAT  │
+//   └────────┴──────────────┬────────────────────────────────┴────────┘
+//                           └ section pins somewhere in here
 //
-//   READ (72%): per-line wave reveal. Each line owns a centroid at
-//     `i / total` inside the READ band, plus a WINDOW of crossfade so 1.5
-//     lines are mid-transition at any moment. Once a line passes its
-//     centroid, it LOCKS at full brightness (read-through accumulation,
-//     never dims back). Cubic ease-out inside the window.
+//   ENTER : eyebrow rules draw, manifesto block lifts y+8 → 0 and goes
+//           0.6 → 1 opacity, over ENTER_VH of scroll just before START.
+//   READ  : per-line wave. The cursor moves through the poem in real
+//           line-units (stanza gaps included, so the wave takes the same
+//           breath the layout does). A line brightens over WINDOW units
+//           ahead of the cursor and LOCKS bright once passed.
+//   BEAT  : everything holds for one short breath, then the fold releases.
 //
-//   CONTINUE (18%): manifesto holds. Closer line's tracking relaxes from
-//     0.20em → 0.16em (mirrors wordmark intro gesture). Footer (CTA stack)
-//     rises in with a 60ms-per-card stagger handled inside DestinationStack.
-//
-// Per-line vertical rhythm: tracked by GAP_REM (clamped). Lines have a
-// subtle baseline-shift on reveal (+4px → 0) so the wave reads as motion,
-// not just opacity flicker.
+// Pace is tied to the type, not the window: each line costs PACE × its own
+// line-height of scroll, so a 13" laptop and a 27" display read alike.
 // ─────────────────────────────────────────────────────────────────────────
 
-const STEP_VH_DESKTOP = 5;
-const STEP_VH_MOBILE = 5;
+const LINE_HEIGHT = 1.4; // must match --line-height below
+const STANZA_GAP_UNITS = 0.8; // must match --stanza-gap below
 
-// Phase budgets expressed in VIEWPORT HEIGHTS (vh), not as fractions of the
-// total scroll budget. Anchoring to the section's real viewport position
-// keeps the pacing consistent regardless of how tall the pinned scroll
-// container ends up — adding/removing lines no longer warps the intro or
-// the footer reveal.
-//
-//   ENTER_VH    : scroll distance for the block-fade in (section top
-//                 reaching viewport top → manifesto fully present).
-//   CONTINUE_VH : scroll distance reserved at the end for the footer
-//                 reveal (last viewport-ish before sticky releases).
-//   READ_VH     : whatever remains between ENTER and CONTINUE — the per-
-//                 line wave fills this band exactly.
-const ENTER_VH_DESKTOP = 0.18;
-const ENTER_VH_MOBILE = 0.18;
-// Footer no longer animates, so the tail just needs a beat of breathing
-// room after the closer line lands before sticky releases. Small + tight.
-const CONTINUE_VH_DESKTOP = 0.12;
-const CONTINUE_VH_MOBILE = 0.05;
+// Each line's position down the poem, in line-units (stanza gaps included).
+const LINE_UNITS: number[] = (() => {
+  let u = 0;
+  return LINES.map((l, i) => {
+    if (i > 0) u += 1 + (l.stanzaBreak ? STANZA_GAP_UNITS : 0);
+    return u;
+  });
+})();
+const LAST_UNIT = LINE_UNITS[LINE_UNITS.length - 1];
+// Total vertical line-units the poem occupies. Also used to derive the max
+// per-line font-size that still clears the footer on short viewports.
+const POEM_LINE_UNITS = LAST_UNIT + 1;
 
-// Line-wave shape inside READ band.
-// WINDOW widened so the dim → bright transition feels like prose unfolding,
-// not a hard cursor. DIM raised so upcoming copy reads as "quiet, present"
-// rather than ghosted — the latter looks like a layout bug at first glance.
-const WINDOW = 2.4; // line-units of crossfade overlap
+// Scroll cost per line, in multiples of the line's own height.
+const PACE_DESKTOP = 1.7;
+const PACE_MOBILE = 2.0;
+// The wave starts when the first line reaches this fraction of the viewport.
+const READ_ANCHOR = 0.5;
+// Scroll distance (in viewport heights) of the block fade-in before START.
+const ENTER_VH = 0.18;
+// Stillness after the closer lands, before sticky releases. Small + tight.
+const BEAT_VH_DESKTOP = 0.1;
+const BEAT_VH_MOBILE = 0.06;
+// Never pin for less than this, however tall the viewport.
+const MIN_TRAVEL_VH = 0.25;
+// Minimum air (px) above the eyebrow and between the closer and the cards
+// when the viewport is short enough that the poem has to scale down.
+const CLEAR_PX = 20;
+
+// Line-wave shape.
+// WINDOW wide enough that the dim → bright transition feels like prose
+// unfolding, not a hard cursor. DIM high enough that upcoming copy reads as
+// "quiet, present" rather than ghosted.
+const WINDOW = 2.4; // line-units of crossfade ahead of the cursor
 const DIM_OPACITY = 0.32; // resting brightness for upcoming lines
 const REVEAL_LIFT_PX = 6; // baseline shift during a line's reveal
+// The cursor starts this many lines in, so the opening couplet is already
+// lit when the manifesto arrives.
+const READ_LOOKAHEAD = 1.1;
 
 const clamp01 = (v: number) => Math.min(Math.max(v, 0), 1);
 // Cubic ease-out — gentle landing on each line's full brightness.
@@ -109,28 +122,56 @@ const smooth = (t: number) => {
   return x * x * (3 - 2 * x);
 };
 
-// Total vertical "line-units" the poem occupies: one per line + 0.8 per
-// stanza break (matches --stanza-gap below). Used to derive the max
-// per-line font-size that still clears the footer on short viewports.
-const STANZA_BREAKS = LINES.filter((l) => l.stanzaBreak).length;
-const POEM_LINE_UNITS = LINES.length + 0.8 * STANZA_BREAKS;
+type Geometry = {
+  vh: number; // visible viewport height, px
+  linePx: number; // one line of the poem, px
+  firstTop: number; // first line's top inside the pinned frame, px
+  isMobile: boolean;
+};
+
+// SSR + first client render use this, so hydration always matches. Real
+// values replace it on mount.
+const FALLBACK_GEOMETRY: Geometry = { vh: 900, linePx: 27.5, firstTop: 60, isMobile: false };
+
+// Everything the schedule needs, derived from measured geometry.
+function schedule(geo: Geometry, reduced: boolean) {
+  const { vh, linePx, firstTop, isMobile } = geo;
+  const pace = isMobile ? PACE_MOBILE : PACE_DESKTOP;
+  const beatPx = (isMobile ? BEAT_VH_MOBILE : BEAT_VH_DESKTOP) * vh;
+  const enterPx = ENTER_VH * vh;
+  // Scroll is measured in px past the pin (negative = still approaching).
+  const startPx = -Math.max(READ_ANCHOR * vh - firstTop, 0);
+  const readPx = pace * linePx * (LAST_UNIT - READ_LOOKAHEAD);
+  // Pinned distance: whatever of the read is left after the pin, plus the
+  // beat. Reduced motion shows the finished poem, so it needs no pin.
+  const travelPx = reduced ? 0 : Math.max(startPx + readPx + beatPx, MIN_TRAVEL_VH * vh);
+  const endPx = travelPx - beatPx;
+  return { startPx, endPx, enterPx, travelPx };
+}
 
 export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const poemRef = useRef<HTMLDivElement>(null);
   const footerRef = useRef<HTMLDivElement>(null);
   const eyebrowRef = useRef<HTMLDivElement>(null);
-  // Scroll position expressed in VIEWPORT HEIGHTS past the moment the
-  // section top reaches the viewport top. 0 = section just pinned;
-  // (sectionHeight - vh) / vh = sticky about to release.
-  const [metrics, setMetrics] = useState({ scrolledVh: 0, travelVh: 1 });
-  const [stepVh, setStepVh] = useState(STEP_VH_DESKTOP);
-  const [mounted, setMounted] = useState(false);
+
+  // Scroll position in px past the moment the section pins. Negative while
+  // the section is still rising into place.
+  const [scrolledPx, setScrolledPx] = useState(-1e6);
+  const [geo, setGeo] = useState<Geometry>(FALLBACK_GEOMETRY);
   const [reduced, setReduced] = useState(false);
   // Max font-size (px) the poem can use without overflowing the available
   // area between the eyebrow rule and the footer links. Measured live so
   // the manifesto stays fluid on any viewport — never clips behind cards.
   const [poemMaxPx, setPoemMaxPx] = useState(20);
-  const lastRef = useRef({ scrolledVh: 0, travelVh: 1 });
+
+  const sched = schedule(geo, reduced);
+  // Latest schedule + scroll, readable from the scroll handler without
+  // re-binding it.
+  const schedRef = useRef(sched);
+  schedRef.current = sched;
+  const scrolledRef = useRef(-1e6);
 
   useEffect(() => {
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -140,62 +181,83 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
     return () => mq.removeEventListener("change", update);
   }, []);
 
+  // ── Measure: type size cap + the geometry the schedule is anchored to ──
   useEffect(() => {
     if (typeof window === "undefined") return;
     const recompute = () => {
       const vh = window.innerHeight;
       const footerH = footerRef.current?.offsetHeight ?? 0;
       const eyebrowH = eyebrowRef.current?.offsetHeight ?? 0;
-      // Available vertical space for the poem block, with a small safety
-      // margin so descenders + lift transform never kiss the cards.
-      const SAFETY_PX = 24;
-      const available = Math.max(vh - footerH - eyebrowH - SAFETY_PX, 120);
-      // line-height multiplier is 1.4 (see --line-height below). Each
-      // line-unit costs (fontSize * 1.4) px.
-      const maxPx = available / (POEM_LINE_UNITS * 1.4);
-      setPoemMaxPx(maxPx);
+      // offsetHeight leaves out the eyebrow's bottom margin — count it, or
+      // the block ends up taller than its frame on laptop-height screens
+      // (eyebrow clipped at the top edge, closer sitting on the cards).
+      const eyebrowGap = eyebrowRef.current
+        ? parseFloat(getComputedStyle(eyebrowRef.current).marginBottom) || 0
+        : 0;
+      // Available vertical space for the poem block, keeping CLEAR_PX of
+      // air above the eyebrow and between the closer line and the cards.
+      const available = Math.max(vh - footerH - eyebrowH - eyebrowGap - 2 * CLEAR_PX, 120);
+      // Each line-unit costs (fontSize * LINE_HEIGHT) px.
+      setPoemMaxPx(available / (POEM_LINE_UNITS * LINE_HEIGHT));
+
+      const poem = poemRef.current;
+      const sticky = stickyRef.current;
+      if (!poem || !sticky) return;
+      // First line's top inside the pinned frame, in layout px. offsetTop
+      // ignores transforms, so the reveal lift never feeds back into it.
+      let firstTop = 0;
+      let node: HTMLElement | null = poem;
+      while (node && node !== sticky) {
+        firstTop += node.offsetTop;
+        node = node.offsetParent as HTMLElement | null;
+      }
+      if (node !== sticky) {
+        // Unexpected offsetParent chain — fall back to on-screen rects.
+        firstTop = poem.getBoundingClientRect().top - sticky.getBoundingClientRect().top;
+      }
+      const next: Geometry = {
+        vh,
+        linePx: poem.offsetHeight / POEM_LINE_UNITS,
+        firstTop,
+        isMobile: window.innerWidth < 768,
+      };
+      setGeo((prev) =>
+        prev.isMobile === next.isMobile &&
+        Math.abs(prev.vh - next.vh) < 0.5 &&
+        Math.abs(prev.linePx - next.linePx) < 0.05 &&
+        Math.abs(prev.firstTop - next.firstTop) < 0.5
+          ? prev
+          : next,
+      );
     };
     recompute();
     const ro = new ResizeObserver(recompute);
     if (footerRef.current) ro.observe(footerRef.current);
     if (eyebrowRef.current) ro.observe(eyebrowRef.current);
+    if (poemRef.current) ro.observe(poemRef.current);
     window.addEventListener("resize", recompute);
+    // Saol swapping in changes the poem's metrics — measure again.
+    document.fonts?.ready.then(recompute).catch(() => {});
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", recompute);
     };
-  }, [mounted]);
+  }, []);
 
+  // ── Scroll: one rAF-throttled read of the section's position ──────────
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setMounted(true);
-
-    const syncBreakpoint = () => {
-      setStepVh(window.innerWidth < 768 ? STEP_VH_MOBILE : STEP_VH_DESKTOP);
-    };
-    syncBreakpoint();
-
     const update = () => {
       const el = sectionRef.current;
       if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const vh = window.innerHeight;
-      // Lead-in: how far before the section pins we start counting.
-      // Bumped on desktop so the dim manifesto is already visible while
-      // the filmstrip tail is still on screen — kills the dead white gap.
-      // Scale lead-in with viewport height so tall monitors don't show a
-      // dead white band between the filmstrip tail and the dim manifesto.
-      const isDesk = window.innerWidth >= 768;
-      const LEAD_IN_VH = isDesk ? Math.min(0.32 + Math.max(vh - 900, 0) / 1400, 0.6) : 0.34;
-      const sVh = Math.max(-rect.top / vh + LEAD_IN_VH, 0);
-      const tVh = Math.max((el.offsetHeight - vh) / vh, 0.0001);
-      // Skip re-render unless change is meaningful (~0.3vh ≈ 3px).
-      const last = lastRef.current;
-      if (Math.abs(sVh - last.scrolledVh) < 0.003 && Math.abs(tVh - last.travelVh) < 0.003) {
-        return;
-      }
-      lastRef.current = { scrolledVh: sVh, travelVh: tVh };
-      setMetrics({ scrolledVh: sVh, travelVh: tVh });
+      const { startPx, enterPx, travelPx } = schedRef.current;
+      // Clamp to the animated range so nothing re-renders while the
+      // section is far above or below the action.
+      const raw = -el.getBoundingClientRect().top;
+      const next = Math.min(Math.max(raw, startPx - enterPx - 1), travelPx + 1);
+      if (Math.abs(next - scrolledRef.current) < 0.5) return;
+      scrolledRef.current = next;
+      setScrolledPx(next);
     };
 
     update();
@@ -208,80 +270,48 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
         ticking = false;
       });
     };
-    const onResize = () => {
-      syncBreakpoint();
-      handler();
-    };
     window.addEventListener("scroll", handler, { passive: true });
-    window.addEventListener("resize", onResize);
+    window.addEventListener("resize", handler);
     return () => {
       window.removeEventListener("scroll", handler);
-      window.removeEventListener("resize", onResize);
+      window.removeEventListener("resize", handler);
     };
   }, []);
 
-  const { scrolledVh, travelVh } = metrics;
-  const total = LINES.length;
-  const isMobile = stepVh === STEP_VH_MOBILE;
-  // Tall-viewport bias: the taller the window, the more "dead air" sits
-  // between the filmstrip tail and the manifesto's optical center. Shrink
-  // ENTER (so the per-line wave starts sooner) and stretch the lookahead
-  // (so the active line resolves earlier in the read band). Computed once
-  // per render — no extra state, no layout thrash.
-  // Gate viewport-derived values behind `mounted` so SSR and the first client
-  // render compute identical styles. Otherwise the client computes tallBias
-  // from real innerHeight while SSR used the 900 fallback, producing a
-  // hydration mismatch on every line's opacity/transform.
-  const vhPx = mounted && typeof window !== "undefined" ? window.innerHeight : 900;
-  // 0 at vh<=900, 1 at vh>=1300. Smooth ramp between.
-  const tallBias = clamp01((vhPx - 900) / 400);
-  const ENTER_VH = isMobile ? ENTER_VH_MOBILE : ENTER_VH_DESKTOP - 0.08 * tallBias; // 0.18 → 0.10
-  const CONTINUE_VH = isMobile ? CONTINUE_VH_MOBILE : CONTINUE_VH_DESKTOP;
+  // Geometry changed (resize, fonts, reduced motion) → the clamp range
+  // moved, so re-read the scroll position against the new schedule.
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const raw = -el.getBoundingClientRect().top;
+    const next = Math.min(Math.max(raw, sched.startPx - sched.enterPx - 1), sched.travelPx + 1);
+    scrolledRef.current = next;
+    setScrolledPx(next);
+  }, [sched.startPx, sched.enterPx, sched.travelPx]);
 
-  // READ band budget in viewports — driven by line count + per-line step.
-  const readBudgetVh = (total * stepVh) / 100;
-
-  // Section is sized to fit one viewport of pinned display + the full
-  // ENTER + READ + CONTINUE scroll travel. This guarantees the footer
-  // reveal phase is actually reachable on every breakpoint.
-  const sectionVh = (1 + ENTER_VH + readBudgetVh + CONTINUE_VH) * 100;
-
-  // Anchor phases to the section's real viewport position, in vh units.
-  const readVh = Math.max(travelVh - ENTER_VH - CONTINUE_VH, 1);
+  const { startPx, endPx, enterPx, travelPx } = sched;
 
   // ── ENTER ────────────────────────────────────────────────────────────
-  const enterT = reduced ? 1 : smooth(scrolledVh / ENTER_VH);
+  const enterT = reduced ? 1 : smooth((scrolledPx - (startPx - enterPx)) / enterPx);
   // Floor the block opacity so the manifesto is *present* (dim) before it
-  // fully resolves — no more empty white pre-roll between filmstrip and copy.
+  // fully resolves — no empty white pre-roll between filmstrip and copy.
   const blockOpacity = 0.6 + 0.4 * enterT;
   const blockLift = (1 - enterT) * 8; // px
 
-  // ── READ: per-line wave ─────────────────────────────────────────────
-  // Lookahead bias (in line-units): shifts each line's centroid earlier so
-  // a line reaches full brightness slightly before it physically reaches
-  // the optical center. Counteracts the perceived lag from sticky pinning
-  // + smoothed scroll. Tuned by feel — 0.7 lands the highlight on the
-  // line you're actively reading.
-  const READ_LOOKAHEAD = isMobile ? 1.1 : 0.7 + 0.6 * tallBias;
-  const readT = clamp01((scrolledVh - ENTER_VH) / readVh);
-  const reveal = reduced ? total + WINDOW : readT * total + READ_LOOKAHEAD;
-
-  // ── CONTINUE: footer is static ──────────────────────────────────────
-  // The footer (DestinationStack) used to rise in over the closing
-  // window. We removed that transition: stacking a second scroll-driven
-  // animation on top of sticky release is what produced the perceived
-  // hitch. Now the footer just sits flat under the manifesto and sticky
-  // releases cleanly the moment the closer line resolves.
-  const showFooter = true;
+  // ── READ: reading cursor, in line-units down the poem ────────────────
+  const readT = reduced ? 1 : clamp01((scrolledPx - startPx) / (endPx - startPx));
+  const cursor = reduced
+    ? LAST_UNIT + WINDOW
+    : READ_LOOKAHEAD + readT * (LAST_UNIT - READ_LOOKAHEAD);
 
   return (
     <section
       ref={sectionRef}
       aria-labelledby="evolution-heading"
       className="relative bg-paper text-charcoal"
-      style={{ height: `${sectionVh}vh` }}
+      style={{ height: `calc(100vh + ${travelPx.toFixed(1)}px)` }}
     >
-      <div className="sticky top-0 h-screen w-full flex flex-col">
+      <div ref={stickyRef} className="sticky top-0 h-screen w-full flex flex-col">
         {/* Pull manifesto above geometric center — optical center sits ~42%
             from the top, and it closes the gap to the filmstrip tail. */}
         <div className="flex-1 min-h-0 flex items-center w-full">
@@ -321,6 +351,7 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
               </div>
 
               <div
+                ref={poemRef}
                 style={{
                   display: "flex",
                   flexDirection: "column",
@@ -332,19 +363,17 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
                   // always clear the destination cards on any viewport — no
                   // clipping. Never grows past the original clamp ceiling.
                   ["--line-size" as string]: `min(clamp(0.85rem, 0.6rem + 0.7vw, 1.4rem), ${poemMaxPx}px)`,
-                  ["--line-height" as string]: "1.4",
-                  ["--stanza-gap" as string]: "calc(var(--line-size) * var(--line-height) * 0.8)",
+                  ["--line-height" as string]: `${LINE_HEIGHT}`,
+                  ["--stanza-gap" as string]: `calc(var(--line-size) * var(--line-height) * ${STANZA_GAP_UNITS})`,
                   fontSize: "var(--line-size)",
                   lineHeight: "var(--line-height)",
                   maxWidth: "min(52rem, 86vw)",
                 }}
               >
                 {LINES.map((line, i) => {
-                  const delta = reveal - i;
-                  // Read-through accumulation: dim → 1.0 over WINDOW line-units,
-                  // then locks bright. WINDOW widened to 2.4 so the wave reads
-                  // as prose unfolding rather than a hard cursor; DIM raised
-                  // to 0.32 so upcoming copy is "quiet, present" not ghosted.
+                  const delta = cursor - LINE_UNITS[i];
+                  // Read-through accumulation: dim → 1.0 over WINDOW line-units
+                  // ahead of the cursor, then locks bright.
                   const raw = delta >= 0 ? 1 : clamp01(1 + delta / WINDOW);
                   const eased = easeOut(raw);
                   const opacity = DIM_OPACITY + (1 - DIM_OPACITY) * eased;
@@ -366,9 +395,9 @@ export function EvolutionNarrative({ footer }: { footer?: ReactNode }) {
                         fontWeight: 400,
                         fontStyle: isClose ? "normal" : "italic",
                         marginTop: line.stanzaBreak && i > 0 ? "var(--stanza-gap)" : 0,
-                        opacity,
+                        opacity: Number(opacity.toFixed(4)),
                         letterSpacing: closerTracking,
-                        transform: `translateY(${lift}px)`,
+                        transform: `translateY(${lift.toFixed(2)}px)`,
                       }}
                     >
                       {line.text}
