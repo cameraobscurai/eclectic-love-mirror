@@ -6,7 +6,9 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi"] },
+  // public/the-edit/*.js are generated one-line data snapshots served as-is;
+  // reformatting them would only grow what visitors download.
+  { ignores: ["dist", ".output", ".vinxi", "public/the-edit"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

@@ -1,4 +1,10 @@
-// Pure parsing of declared real-world dimensions. No image or pixel measurement.
+/**
+ * Pure text parsing of catalog dimension strings into inches.
+ *
+ * Lives outside the collection measurement modules so public pages (the PDP)
+ * can read a piece's size without importing anything R2 governs
+ * (docs/DECISIONS.md#r2): this reads text, it never measures pixels.
+ */
 export type PhysicalDims = { width: number; height: number } | null;
 
 const NUM = String.raw`(\d+(?:\.\d+)?)`;

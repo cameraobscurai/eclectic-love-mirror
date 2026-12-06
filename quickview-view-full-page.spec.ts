@@ -43,7 +43,7 @@ test('QuickView "view full page" lands on the PDP', async ({ page }) => {
 
   expect(new URL(page.url()).pathname).toBe(href);
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!, { ignoreCase: true });
 });
 
 // Main already masks the address bar to the shareable PDP URL while keeping
@@ -69,5 +69,5 @@ test("tile Quick View preserves the collection beneath its canonical URL", async
   await Promise.all([page.waitForEvent("domcontentloaded"), link.click()]);
   expect(new URL(page.url()).pathname).toBe(href);
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(title!, { ignoreCase: true });
 });

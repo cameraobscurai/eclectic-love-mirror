@@ -38,7 +38,7 @@ import { RelatedPieces } from "@/components/collection/RelatedPieces";
 import { ProductStage } from "@/components/pdp/ProductStage";
 import { ShareButton } from "@/components/pdp/ShareButton";
 import { ScaleRuleWidth, ScaleRuleHeight } from "@/components/collection/ScaleRule";
-import { parseDimensionsInches } from "@/lib/physical-dimensions";
+import { parseDimensionsInches } from "@/lib/dimensions";
 import { useInquiry } from "@/hooks/use-inquiry";
 import { catalogMemberSearch } from "@/lib/catalog-selection";
 

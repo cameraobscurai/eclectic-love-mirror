@@ -8,12 +8,8 @@ export type ScalableProduct = {
   subcategory?: string | null;
 };
 
-import { parseDimensionsInches, parseWidthInches } from "@/lib/physical-dimensions";
-export {
-  parseDimensionsInches,
-  parseWidthInches,
-  type PhysicalDims,
-} from "@/lib/physical-dimensions";
+import { parseDimensionsInches, parseWidthInches } from "@/lib/dimensions";
+export { parseDimensionsInches, parseWidthInches, type PhysicalDims } from "@/lib/dimensions";
 
 /**
  * Neighbour-relative sizing.
