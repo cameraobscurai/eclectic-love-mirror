@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useInquiry } from "@/hooks/use-inquiry";
+import { indexInquiryProducts } from "@/lib/catalog-selection";
 import { withCdnWidth } from "@/lib/image-url";
 import { useNearViewport } from "@/hooks/useNearViewport";
 import { analytics } from "@/lib/analytics";
@@ -131,7 +132,7 @@ function ContactPage() {
       try {
         const catalog = await getCollectionCatalog();
         if (cancelled) return;
-        const byId = new Map(catalog.products.map((p) => [String(p.id), p]));
+        const byId = indexInquiryProducts(catalog.products);
         const resolved: SelectedPiece[] = initialIds
           .map((id) => {
             const p = byId.get(id);

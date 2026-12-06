@@ -14,7 +14,8 @@ import { test, expect, type Page } from "@playwright/test";
 const CASES = [
   { name: "seating", slug: "adelaide-antique-arm-chair-2970" },
   { name: "lighting", slug: "amitola-led-corner-light" },
-  { name: "tables", slug: "aaron-matte-black-plank-coffee-table-2861" },
+  // Aaron (2861) was deleted; a tombstoned product cannot exercise fit.
+  { name: "tables", slug: "briony-coffee-table-3839" },
 ] as const;
 
 const VIEWPORTS = [

@@ -449,6 +449,7 @@ function useDraft(product) {
     hasErrors: Object.keys(errors).length > 0,
     setField: (k, v) => setValues((s) => ({ ...s, [k]: v })),
     reset: () => setValues(baseline),
+    markSaved: () => setBaseline(values),
     buildPatch: () => {
       const patch = {};
       for (const k of Object.keys(dirty)) {
@@ -1057,13 +1058,14 @@ export function ProductEditDrawer({
   categoryPriceStats = {},
   onSave,
   onClose,
+  onOpenMember,
+  onNavigationStateChange,
   onOpenPhotos,
   liveUrl,
   sketch,
   onPhotosSaved,
   onDelete,
   focus,
-  onOpenItem,
 }) {
   // Opened by clicking a photo in COLLECTION? Then photos are what you came
   // for — put that section first and don't drop the cursor in a text field.
@@ -1076,8 +1078,16 @@ export function ProductEditDrawer({
 
   const draft = useDraft(product);
   const [saving, setSaving] = useState(false);
+  const [familyState, setFamilyState] = useState({ dirty: false, busy: false });
+  useEffect(() => {
+    onNavigationStateChange?.({
+      dirty: draft.dirtyCount > 0 || familyState.dirty,
+      busy: saving || familyState.busy,
+    });
+  }, [draft.dirtyCount, familyState.dirty, familyState.busy, saving, onNavigationStateChange]);
   const [savedAt, setSavedAt] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [pendingMember, setPendingMember] = useState<string | null>(null);
   const isAdmin = role === "admin";
   const readiness = computeReadiness(draft.values, product);
   const isDraftStatus = draft.values.status === "draft";
@@ -1171,36 +1181,50 @@ export function ProductEditDrawer({
     };
   }, []);
 
-  const requestClose = () => {
-    pendingAfterDiscardRef.current = null;
-    return draft.dirtyCount > 0 ? setConfirmDiscard(true) : onClose();
+  const familyAllowsTransition = () => {
+    if (familyState.busy) return false;
+    if (familyState.dirty) {
+      toast.error("Save or reset the family changes before leaving this item.");
+      return false;
+    }
+    return true;
   };
-  // "Edit this piece" (FamilyBoard) reuses the same discard guard: if dirty,
-  // the confirm bar's discard runs the switch instead of the close.
-  const pendingAfterDiscardRef = useRef<null | (() => void)>(null);
-  const requestOpenItem = onOpenItem
-    ? (id: string) => {
-        if (draft.dirtyCount > 0) {
-          pendingAfterDiscardRef.current = () => onOpenItem(id);
-          setConfirmDiscard(true);
-        } else onOpenItem(id);
-      }
-    : undefined;
+  const requestClose = () => {
+    if (saving || !familyAllowsTransition()) return;
+    setPendingMember(null);
+    if (draft.dirtyCount > 0) setConfirmDiscard(true);
+    else onClose();
+  };
+  const requestMember = (id: string) => {
+    if (!onOpenMember || id === product?.id || saving || !familyAllowsTransition()) return;
+    if (draft.dirtyCount > 0) {
+      setPendingMember(id);
+      setConfirmDiscard(true);
+    } else onOpenMember(id);
+  };
+  const finishTransition = () => {
+    if (pendingMember) onOpenMember?.(pendingMember);
+    else onClose();
+  };
   requestCloseRef.current = requestClose;
 
   const save = async () => {
-    if (draft.hasErrors || draft.dirtyCount === 0 || saving) return;
+    if (draft.hasErrors || draft.dirtyCount === 0 || saving || !familyAllowsTransition())
+      return false;
     setSaving(true);
     try {
       await onSave(draft.buildPatch());
+      draft.markSaved();
       setSavedAt(Date.now());
       setConfirmDiscard(false);
       toast.success("Saved");
       markPublishPending();
+      return true;
     } catch (err) {
       // Never fail silently — a save that didn't land must be visible.
       const msg = err instanceof Error ? err.message : String(err ?? "Save failed");
       toast.error("Save failed — your edits are still here", { description: msg });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -1213,7 +1237,7 @@ export function ProductEditDrawer({
     const meta = FIELD_META[field];
     return !!meta && !meta.neverEditable && (isAdmin || meta.staffEditable);
   };
-  const undoBlocked = draft.dirtyCount > 0;
+  const undoBlocked = draft.dirtyCount > 0 || familyState.dirty || familyState.busy;
   const undoChange = async (c) => {
     if (saving || undoBlocked || !canUndoField(c.field)) return;
     setSaving(true);
@@ -1489,7 +1513,11 @@ export function ProductEditDrawer({
 
         <div className="flex-1 min-h-0">
           <div className="eh-cols">
-            <div className="overflow-y-auto" style={{ padding: "24px 26px 130px" }}>
+            <fieldset
+              disabled={saving}
+              className="overflow-y-auto"
+              style={{ padding: "24px 26px 130px", border: 0, margin: 0, minWidth: 0 }}
+            >
               {groups.map((g) => {
                 if (g.adminOnly && !isAdmin) return null;
                 if (g.id === "photos") {
@@ -1497,7 +1525,12 @@ export function ProductEditDrawer({
                   return (
                     <section key={g.id} style={{ marginBottom: 34 }}>
                       <SectionHeader>{g.title}</SectionHeader>
-                      <FamilyBoard itemId={product.id as string} onOpenItem={requestOpenItem} />
+                      <FamilyBoard
+                        itemId={product.id as string}
+                        revision={`${product.title ?? ""}:${product.updated_at ?? ""}:${(product.images ?? []).join("|")}`}
+                        onOpenMember={onOpenMember ? requestMember : undefined}
+                        onStateChange={setFamilyState}
+                      />
                       <ImageOrderEditor
                         embedded
                         item={{
@@ -1538,7 +1571,9 @@ export function ProductEditDrawer({
                           (product.title as string) ||
                           "this piece"
                         }
-                        disabled={saving}
+                        disabled={
+                          saving || familyState.busy || familyState.dirty || draft.dirtyCount > 0
+                        }
                         onDelete={onDelete}
                       />
                     )}
@@ -1613,7 +1648,7 @@ export function ProductEditDrawer({
                   </ol>
                 </section>
               )}
-            </div>
+            </fieldset>
 
             <div
               className="eh-preview-col overflow-y-auto"
@@ -1646,9 +1681,10 @@ export function ProductEditDrawer({
               </p>
               <div className="flex gap-2">
                 <button
+                  disabled={saving}
                   onClick={() => {
-                    pendingAfterDiscardRef.current = null;
                     setConfirmDiscard(false);
+                    setPendingMember(null);
                   }}
                   style={{
                     ...micro(10, T.trackLabel, T.charcoal),
@@ -1661,12 +1697,11 @@ export function ProductEditDrawer({
                   Keep editing
                 </button>
                 <button
+                  disabled={saving}
                   onClick={() => {
                     draft.reset();
                     setConfirmDiscard(false);
-                    const next = pendingAfterDiscardRef.current;
-                    pendingAfterDiscardRef.current = null;
-                    (next ?? onClose)();
+                    finishTransition();
                   }}
                   style={{
                     ...micro(10, T.trackLabel, T.paper),
@@ -1676,7 +1711,21 @@ export function ProductEditDrawer({
                     cursor: "pointer",
                   }}
                 >
-                  Discard & close
+                  {pendingMember ? "Discard & switch" : "Discard & close"}
+                </button>
+                <button
+                  type="button"
+                  disabled={saving || draft.hasErrors}
+                  onClick={async () => {
+                    if (await save()) finishTransition();
+                  }}
+                  style={{
+                    ...micro(10, T.trackLabel, T.paper),
+                    background: T.charcoal,
+                    padding: "9px 14px",
+                  }}
+                >
+                  {pendingMember ? "Save & switch" : "Save & close"}
                 </button>
               </div>
             </div>
@@ -1708,7 +1757,13 @@ export function ProductEditDrawer({
                 )}
                 <button
                   onClick={save}
-                  disabled={saving || draft.dirtyCount === 0 || draft.hasErrors}
+                  disabled={
+                    saving ||
+                    familyState.busy ||
+                    familyState.dirty ||
+                    draft.dirtyCount === 0 ||
+                    draft.hasErrors
+                  }
                   style={{
                     ...micro(
                       10,

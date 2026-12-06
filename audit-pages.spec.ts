@@ -97,9 +97,9 @@ test.describe("Rental search appearance", () => {
       const nodes = await page.locator('script[type="application/ld+json"]').allTextContents();
       const graph = nodes.map((text) => JSON.parse(text));
       expect(graph).toContainEqual(
-        expect.objectContaining({ "@type": "ItemPage", name, url: site + path }),
+        expect.objectContaining({ "@type": "Product", name, url: site + path }),
       );
-      expect(nodes.join("")).not.toMatch(/"@type"\s*:\s*"(Product|Offer|AggregateOffer)"/);
+      expect(nodes.join("")).not.toMatch(/"@type"\s*:\s*"(Offer|AggregateOffer)"/);
     });
   }
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
@@ -56,11 +56,14 @@ const chip = (active: boolean): React.CSSProperties => ({
 
 export function FamilyBoard({
   itemId,
-  onOpenItem,
+  onOpenMember,
+  revision,
+  onStateChange,
 }: {
   itemId: string;
-  /** Switch the open drawer to another member. Absent = button hidden. */
-  onOpenItem?: (id: string) => void;
+  onOpenMember?: (id: string) => void;
+  revision?: string;
+  onStateChange?: (state: { dirty: boolean; busy: boolean }) => void;
 }) {
   const getBoard = useServerFn(getFamilyForItem);
   const saveFamily = useServerFn(updateFamily);
@@ -69,11 +72,27 @@ export function FamilyBoard({
 
   const [board, setBoard] = useState<Board | null>(null);
   const [optionName, setOptionName] = useState("");
+  const [familyTitle, setFamilyTitle] = useState("");
+  const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
+
+  const titleDirty = !!board && familyTitle.trim() !== board.family.title;
+  const optionDirty = !!board && optionName.trim() !== (board.family.option_name ?? "");
+  const labelsDirty =
+    !!board &&
+    board.members.some(
+      (m) => (labelDrafts[m.id] ?? m.variant_label ?? "").trim() !== (m.variant_label ?? ""),
+    );
+  const familyDirty = titleDirty || optionDirty || labelsDirty;
+  useLayoutEffect(() => {
+    onStateChange?.({ dirty: familyDirty, busy });
+  }, [familyDirty, busy, onStateChange]);
 
   useEffect(() => {
     let live = true;
-    setBoard(null);
+    setLoadError(false);
     // A drawer can paint from a seed row before the real uuid lands. Calling
     // the server fn with an undefined id throws a Zod error and blanks the app.
     if (!itemId || !/^[0-9a-f-]{36}$/i.test(itemId)) return;
@@ -81,15 +100,51 @@ export function FamilyBoard({
       .then((b) => {
         if (!live) return;
         setBoard(b as Board | null);
-        setOptionName((b as Board | null)?.family.option_name ?? "");
+        setOptionName((current) =>
+          board && current.trim() !== (board.family.option_name ?? "")
+            ? current
+            : ((b as Board | null)?.family.option_name ?? ""),
+        );
+        setLabelDrafts((current) =>
+          Object.fromEntries(
+            ((b as Board | null)?.members ?? []).map((m) => {
+              const before = board?.members.find((member) => member.id === m.id);
+              const draft = current[m.id];
+              return [
+                m.id,
+                before && draft !== undefined && draft.trim() !== (before.variant_label ?? "")
+                  ? draft
+                  : (m.variant_label ?? ""),
+              ];
+            }),
+          ),
+        );
+        // A photo or item refresh must not erase an unsaved family name.
+        setFamilyTitle((current) =>
+          board && current.trim() !== board.family.title
+            ? current
+            : ((b as Board | null)?.family.title ?? ""),
+        );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (live) setLoadError(true);
+      });
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemId]);
+  }, [itemId, revision, retry]);
 
+  if (loadError) {
+    return (
+      <div role="alert" className="mb-4 border border-charcoal/15 p-3 text-xs">
+        Could not load this item's family.{" "}
+        <button type="button" onClick={() => setRetry((n) => n + 1)} className="underline">
+          Retry
+        </button>
+      </div>
+    );
+  }
   if (!board) return null;
   const { family, members } = board;
 
@@ -121,7 +176,7 @@ export function FamilyBoard({
     );
   }
   if (!family.option_name) {
-    warnings.push("No option name yet, so this tile keeps its plain photo gallery on the site.");
+    warnings.push("No option name yet — the website uses the individual item names.");
   }
 
   const patchMember = (next: FamilyMember) =>
@@ -129,7 +184,27 @@ export function FamilyBoard({
       b ? { ...b, members: b.members.map((m) => (m.id === next.id ? { ...m, ...next } : m)) } : b,
     );
 
+  async function commitFamilyTitle() {
+    const title = familyTitle.trim();
+    if (busy || !titleDirty || !title) return;
+    setBusy(true);
+    const r = await runAdminMutation(() => saveFamily({ data: { familyId: family.id, title } }), {
+      surface: "family-title",
+      errorMessage: "Couldn't save the family name.",
+    });
+    setBusy(false);
+    if (r.ok) {
+      setBoard((current) =>
+        current ? { ...current, family: { ...current.family, title } } : current,
+      );
+      setFamilyTitle(title);
+      markPublishPending();
+      toast.success("Family name saved");
+    }
+  }
+
   async function commitOptionName() {
+    if (busy) return;
     if ((family.option_name ?? "") === optionName.trim()) return;
     setBusy(true);
     const r = await runAdminMutation(
@@ -147,6 +222,7 @@ export function FamilyBoard({
   }
 
   async function setLead(rmsId: string | null) {
+    if (busy) return;
     setBusy(true);
     const r = await runAdminMutation(
       () => saveFamily({ data: { familyId: family.id, leadRmsId: rmsId } }),
@@ -160,6 +236,7 @@ export function FamilyBoard({
   }
 
   async function commitLabel(m: FamilyMember, value: string) {
+    if (busy) return;
     if ((m.variant_label ?? "") === value.trim()) return;
     setBusy(true);
     const r = await runAdminMutation(
@@ -174,6 +251,7 @@ export function FamilyBoard({
   }
 
   async function pinPhoto(m: FamilyMember, url: string | null) {
+    if (busy) return;
     setBusy(true);
     const r = await runAdminMutation(
       () => saveVariant({ data: { itemId: m.id, variantCoverUrl: url } }),
@@ -188,6 +266,7 @@ export function FamilyBoard({
   }
 
   async function move(index: number, dir: -1 | 1) {
+    if (busy) return;
     const next = members.slice();
     const target = index + dir;
     if (target < 0 || target >= next.length) return;
@@ -201,7 +280,12 @@ export function FamilyBoard({
       { surface: "variant-order", errorMessage: "Couldn't save the variant order." },
     );
     setBusy(false);
-    if (r.ok) markPublishPending();
+    if (r.ok) {
+      markPublishPending();
+    } else {
+      setBoard((current) => (current ? { ...current, members } : current));
+      setRetry((n) => n + 1);
+    }
   }
 
   return (
@@ -239,6 +323,39 @@ export function FamilyBoard({
       </p>
 
       <div style={{ marginBottom: 14 }}>
+        <label style={label} htmlFor="family-title">
+          Family name on the website
+        </label>
+        <div className="mt-1 flex gap-2">
+          <input
+            id="family-title"
+            style={input}
+            value={familyTitle}
+            maxLength={200}
+            disabled={busy}
+            onChange={(e) => setFamilyTitle(e.target.value)}
+          />
+          <button
+            type="button"
+            style={chip(false)}
+            disabled={busy || !titleDirty || !familyTitle.trim()}
+            onClick={() => void commitFamilyTitle()}
+          >
+            Save name
+          </button>
+          {titleDirty && (
+            <button
+              type="button"
+              style={chip(false)}
+              disabled={busy}
+              onClick={() => setFamilyTitle(family.title)}
+            >
+              Reset
+            </button>
+          )}
+        </div>
+      </div>
+      <div style={{ marginBottom: 14 }}>
         <label style={label} htmlFor="family-option-name">
           Option name — the word above the choices
         </label>
@@ -246,10 +363,33 @@ export function FamilyBoard({
           id="family-option-name"
           style={{ ...input, marginTop: 5 }}
           value={optionName}
+          disabled={busy}
           placeholder="Size, Finish, Colour…"
           onChange={(e) => setOptionName(e.target.value)}
           onBlur={() => void commitOptionName()}
         />
+        {optionDirty && (
+          <div className="mt-1 flex gap-2">
+            <button
+              type="button"
+              style={chip(false)}
+              disabled={busy}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => void commitOptionName()}
+            >
+              Save option
+            </button>
+            <button
+              type="button"
+              style={chip(false)}
+              disabled={busy}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOptionName(family.option_name ?? "")}
+            >
+              Reset option
+            </button>
+          </div>
+        )}
       </div>
 
       {warnings.length > 0 && (
@@ -292,14 +432,21 @@ export function FamilyBoard({
                   {m.title}
                   {isCurrent ? " — you are editing this" : ""}
                 </span>
-                {!isCurrent && onOpenItem && (
-                  <button type="button" style={chip(false)} onClick={() => onOpenItem(m.id)}>
-                    Edit this piece
+                {onOpenMember && !isCurrent && (
+                  <button
+                    type="button"
+                    style={chip(false)}
+                    disabled={busy || familyDirty}
+                    aria-label={`Edit item ${m.title}`}
+                    onClick={() => onOpenMember(m.id)}
+                  >
+                    Edit item
                   </button>
                 )}
                 <button
                   type="button"
                   style={chip(isLead)}
+                  disabled={busy || !m.rms_id}
                   onClick={() => void setLead(isLead ? null : m.rms_id)}
                 >
                   {isLead ? "Landing piece" : "Make landing"}
@@ -308,7 +455,7 @@ export function FamilyBoard({
                   type="button"
                   aria-label="Move up"
                   style={chip(false)}
-                  disabled={i === 0}
+                  disabled={busy || i === 0}
                   onClick={() => void move(i, -1)}
                 >
                   ↑
@@ -317,7 +464,7 @@ export function FamilyBoard({
                   type="button"
                   aria-label="Move down"
                   style={chip(false)}
-                  disabled={i === members.length - 1}
+                  disabled={busy || i === members.length - 1}
                   onClick={() => void move(i, 1)}
                 >
                   ↓
@@ -327,16 +474,50 @@ export function FamilyBoard({
               <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
                 <input
                   style={{ ...input, maxWidth: 220 }}
-                  defaultValue={m.variant_label ?? ""}
+                  value={labelDrafts[m.id] ?? m.variant_label ?? ""}
+                  onChange={(e) =>
+                    setLabelDrafts((current) => ({ ...current, [m.id]: e.target.value }))
+                  }
+                  disabled={busy}
                   placeholder="Variant name (5', 8', Brass…)"
                   aria-label={`Variant name for ${m.title}`}
                   onBlur={(e) => void commitLabel(m, e.target.value)}
                 />
+                {(labelDrafts[m.id] ?? m.variant_label ?? "").trim() !==
+                  (m.variant_label ?? "") && (
+                  <>
+                    <button
+                      type="button"
+                      style={chip(false)}
+                      disabled={busy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => void commitLabel(m, labelDrafts[m.id] ?? "")}
+                    >
+                      Save variant name
+                    </button>
+                    <button
+                      type="button"
+                      style={chip(false)}
+                      disabled={busy}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() =>
+                        setLabelDrafts((current) => ({ ...current, [m.id]: m.variant_label ?? "" }))
+                      }
+                    >
+                      Reset variant name
+                    </button>
+                  </>
+                )}
                 <span style={{ ...label, letterSpacing: "0.16em" }}>
                   {m.variant_cover_url ? "Pinned photo" : "Automatic photo"}
                 </span>
                 {m.variant_cover_url && (
-                  <button type="button" style={chip(false)} onClick={() => void pinPhoto(m, null)}>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    style={chip(false)}
+                    onClick={() => void pinPhoto(m, null)}
+                  >
                     Reset
                   </button>
                 )}
@@ -354,6 +535,7 @@ export function FamilyBoard({
                     <button
                       key={url}
                       type="button"
+                      disabled={busy}
                       onClick={() => void pinPhoto(m, pinned ? null : url)}
                       title={pinned ? "Pinned — click to reset" : "Use this photo for this variant"}
                       style={{

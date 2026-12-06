@@ -9,6 +9,7 @@ import { useInquiry } from "@/hooks/use-inquiry";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { CollectionProduct } from "@/lib/phase3-catalog";
+import { findCatalogMember, findMemberImageIndex } from "@/lib/catalog-selection";
 
 import { withCdnWidth } from "@/lib/image-url";
 import { NormalizedProductImage } from "./NormalizedProductImage";
@@ -49,7 +50,6 @@ export function QuickViewModal({
 
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const inquiry = useInquiry();
-  const inInquiry = inquiry.has(product.id);
   const closeRef = useRef<HTMLButtonElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const zoneRef = useRef<HTMLDivElement>(null);
@@ -118,14 +118,9 @@ export function QuickViewModal({
     //    primary image) win over filename heuristics. This makes recently
     //    touched flatware/glassware sets (Midas, Donaver, Adonis, Sage, …)
     //    map cleanly even when filenames are opaque ("ChatGPT Image …png").
-    const urlIndex = new Map<string, number>();
-    product.images.forEach((im, i) => {
-      if (im?.url && !urlIndex.has(im.url)) urlIndex.set(im.url, i);
-    });
     for (const v of variants) {
-      const url = (v as { imageUrl?: string | null }).imageUrl;
-      const index = url ? urlIndex.get(url) : undefined;
-      if (index !== undefined) map.set(v.id, index);
+      const index = findMemberImageIndex(product, v);
+      if (index >= 0) map.set(v.id, index);
     }
     // 2. Filename heuristic fallback for variants without a baked imageUrl.
     product.images.forEach((im, i) => {
@@ -161,7 +156,19 @@ export function QuickViewModal({
       ? null
       : (variants.find((v) => v.id === selectedKey) ?? imageDerivedVariant ?? null);
 
-  const activeImg = imgFromIdx;
+  // Filename matches may assist browsing but never determine an inquiry ID.
+  const explicitMember = findCatalogMember(product, selectedKey);
+  const inquiryMember = explicitMember ?? (variants.length === 1 ? variants[0] : undefined);
+  const requiresSelection = variants.length > 1 && !inquiryMember;
+  const inquiryId = inquiryMember?.id ?? product.id;
+  const inInquiry = !requiresSelection && inquiry.has(inquiryId);
+  const fullPageHref = `/collection/${product.slug}${inquiryMember ? `?v=${encodeURIComponent(inquiryMember.id)}` : ""}`;
+
+  const activeImg = explicitMember
+    ? explicitMember.imageUrl
+      ? { url: explicitMember.imageUrl, altText: explicitMember.title }
+      : null
+    : imgFromIdx;
   // Same solver as the browse grid, detail context. Keeps cross-product scale
   // honest when a shopper opens a tile.
   const detailFit = useMemo(() => resolveProductFit(product, "detail"), [product]);
@@ -388,10 +395,9 @@ export function QuickViewModal({
             <button
               type="button"
               onClick={async () => {
-                const key = (product as { slug?: string }).slug || String(product.id);
                 // Share the real product page, not the modal deep link — a
                 // recipient lands on a page with its own title and preview.
-                const url = `https://eclectichive.com/collection/${encodeURIComponent(key)}`;
+                const url = `https://eclectichive.com${fullPageHref}`;
                 const { toast } = await import("sonner");
                 if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
                   try {
@@ -555,7 +561,6 @@ export function QuickViewModal({
             <div className="mt-6 md:mt-8 flex flex-col gap-5">
               {Array.isArray(product.variants) && product.variants.length > 1 ? (
                 (() => {
-                  const familyHero = product.primaryImage;
                   const FAMILY_WORDS = /^(flatware|glassware|glass|china|dinnerware|serveware)$/i;
                   const familyTokens = String(product.title || "")
                     .trim()
@@ -583,14 +588,17 @@ export function QuickViewModal({
                       .trim();
                     if (!label) label = v.title;
                     const targetIdx = variantImageIdx.get(v.id);
-                    const chipImg =
-                      typeof targetIdx === "number" ? product.images[targetIdx] : familyHero;
+                    const chipImg = v.imageUrl
+                      ? { url: v.imageUrl }
+                      : typeof targetIdx === "number"
+                        ? product.images[targetIdx]
+                        : null;
                     return {
                       v,
                       label,
                       targetIdx,
                       chipImg,
-                      hasOwnImage: typeof targetIdx === "number",
+                      hasOwnImage: Boolean(chipImg),
                     };
                   });
                   const anyLabel = rows.some((r) => r.label && r.label.trim() !== "");
@@ -676,18 +684,13 @@ export function QuickViewModal({
                             <li key={v.id}>
                               <button
                                 type="button"
-                                onClick={hasOwnImage ? () => selectVariant(v.id) : undefined}
+                                onClick={() => selectVariant(v.id)}
                                 aria-current={isActive}
-                                aria-disabled={!hasOwnImage || undefined}
-                                disabled={!hasOwnImage}
-                                tabIndex={hasOwnImage ? undefined : -1}
                                 className={cn(
                                   "group block w-full text-left transition-colors border-l-2 pl-2 pr-2 py-1.5",
-                                  !hasOwnImage
-                                    ? "border-transparent cursor-default opacity-60"
-                                    : isActive
-                                      ? "border-charcoal bg-charcoal/[0.04]"
-                                      : "border-transparent hover:bg-charcoal/[0.03] hover:border-charcoal/30",
+                                  isActive
+                                    ? "border-charcoal bg-charcoal/[0.04]"
+                                    : "border-transparent hover:bg-charcoal/[0.03] hover:border-charcoal/30",
                                 )}
                               >
                                 <div className="flex items-center gap-3">
@@ -784,7 +787,10 @@ export function QuickViewModal({
                       return (
                         <button
                           key={im.url}
-                          onClick={() => setImgIdx(i)}
+                          onClick={() => {
+                            setSelectedKey(null);
+                            setImgIdx(i);
+                          }}
                           title={tip}
                           aria-label={`View image ${i + 1} of ${product.images.length}${tip ? ` — ${tip}` : ""}`}
                           aria-current={i === imgIdx}
@@ -839,22 +845,27 @@ export function QuickViewModal({
             {/* CTA — sits naturally after specs so short rails don't have a void below. */}
             <div className="mt-6 pt-4 space-y-2">
               <button
-                onClick={() => inquiry.toggle(product.id)}
+                disabled={requiresSelection}
+                onClick={() => inquiry.toggle(inquiryId)}
                 className={cn(
-                  "w-full px-6 py-3.5 text-[11px] uppercase tracking-[0.28em] transition-all border active:scale-[0.99]",
+                  "w-full px-6 py-3.5 text-[11px] uppercase tracking-[0.28em] transition-all border active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed",
                   inInquiry
                     ? "bg-cream text-charcoal border-charcoal"
                     : "bg-charcoal text-cream border-charcoal hover:bg-charcoal/85",
                 )}
               >
-                {inInquiry ? "ADDED TO INQUIRY" : "ADD TO INQUIRY"}
+                {requiresSelection
+                  ? "CHOOSE A PIECE TO INQUIRE"
+                  : inInquiry
+                    ? "ADDED TO INQUIRY"
+                    : "ADD TO INQUIRY"}
               </button>
               {/* The ONE control that leaves the peek. The URL is already
                   masked to /collection/{slug}, so a same-URL <a> click is a
                   no-op — unmask it via the router instead, keeping the href
                   for middle-click / new-tab / crawlers. */}
               <a
-                href={`/collection/${product.slug}`}
+                href={fullPageHref}
                 aria-label={`View the full page for ${product.title}`}
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -862,7 +873,7 @@ export function QuickViewModal({
                   // Router navigation dedupes here: the masked location
                   // already reads /collection/{slug}. A location.assign is
                   // the only thing that reliably unmasks into the real PDP.
-                  window.location.assign(`/collection/${product.slug}`);
+                  window.location.assign(fullPageHref);
                 }}
                 className="block w-full text-center px-6 py-3 text-[10px] uppercase tracking-[0.28em] text-charcoal/80 border border-charcoal/20 hover:text-charcoal hover:border-charcoal/60 transition-colors"
               >

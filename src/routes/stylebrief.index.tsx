@@ -9,6 +9,7 @@ import { Loader2, ImagePlus, Sparkles, X, ArrowRight, Download } from "lucide-re
 
 import { analyzeMoodboard, type AnalysisResult } from "@/lib/color-engine";
 import { useInquiry } from "@/hooks/use-inquiry";
+import { indexInquiryProducts } from "@/lib/catalog-selection";
 import { getCollectionCatalog, type CollectionProduct } from "@/lib/phase3-catalog";
 import { signPublicInspoUpload, submitStyleBrief } from "@/lib/style-brief.functions";
 import { CollectionPicker } from "@/components/studio/CollectionPicker";
@@ -127,9 +128,7 @@ function StudioPage() {
     let alive = true;
     getCollectionCatalog().then(({ products }) => {
       if (!alive) return;
-      const m = new Map<string, CollectionProduct>();
-      for (const p of products) m.set(String(p.id), p);
-      setCatalog(m);
+      setCatalog(indexInquiryProducts(products));
     });
     return () => {
       alive = false;

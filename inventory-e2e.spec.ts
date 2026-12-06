@@ -111,7 +111,8 @@ async function deleteArtifact(page: Page, id: string) {
 
 test.describe("Inventory add/edit — staff walkthrough", () => {
   test.skip(
-    process.env["LOVABLE_BROWSER_AUTH_STATUS"] !== "injected",
+    process.env["E2E_ISOLATED_BACKEND"] !== "true" ||
+      process.env["LOVABLE_BROWSER_AUTH_STATUS"] !== "injected",
     "Needs an injected admin session; sign in via the preview first.",
   );
 

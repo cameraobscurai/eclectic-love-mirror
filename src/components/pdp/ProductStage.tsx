@@ -53,7 +53,7 @@ export function ProductStage({ product, className, onOpenLightbox, activeImageUr
 
   useEffect(() => {
     setActiveIdx(forcedIdx ?? 0);
-  }, [product.id, forcedIdx]);
+  }, [product.id, forcedIdx, activeImageUrl]);
 
   // Same solver as the browse grid, detail context: the PDP hero keeps the
   // cross-product size relationship a shopper just saw in the archive instead

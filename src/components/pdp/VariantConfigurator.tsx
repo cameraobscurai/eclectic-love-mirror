@@ -1,8 +1,7 @@
 // Variant configurator — the public face of the family board.
 //
-// Renders ONLY when the family has a declared option axis (`optionName`) and
-// at least two labelled variants. Every other tile keeps today's plain photo
-// gallery, so this is a per-family gate rather than a catalog-wide flip.
+// Uses the declared option axis when every member has a unique label;
+// otherwise the parent supplies individual inventory names for selection.
 //
 // Selection is a URL search param (`?v=`), so a chosen size is shareable and
 // survives a reload.
@@ -53,11 +52,13 @@ export function VariantConfigurator({
   variants,
   selected,
   onSelect,
+  useItemNames = false,
 }: {
   optionName: string;
   variants: ProductVariant[];
   selected: ProductVariant | null;
   onSelect: (v: ProductVariant) => void;
+  useItemNames?: boolean;
 }) {
   if (variants.length < 2) return null;
 
@@ -68,10 +69,10 @@ export function VariantConfigurator({
       </span>
       <div className="flex flex-wrap gap-2" role="group" aria-label={optionName}>
         {variants.map((v) => {
-          const isActive = selected ? variantKey(selected) === variantKey(v) : false;
+          const isActive = selected?.id === v.id;
           return (
             <button
-              key={variantKey(v)}
+              key={v.id}
               type="button"
               onClick={() => onSelect(v)}
               aria-pressed={isActive}
@@ -82,7 +83,7 @@ export function VariantConfigurator({
                   : "border-foreground/25 text-foreground/75 hover:border-foreground/60 hover:text-foreground",
               )}
             >
-              {v.label}
+              {useItemNames ? v.title : v.label || v.title}
             </button>
           );
         })}

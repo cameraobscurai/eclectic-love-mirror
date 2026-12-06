@@ -40,6 +40,7 @@ import { ShareButton } from "@/components/pdp/ShareButton";
 import { ScaleRuleWidth, ScaleRuleHeight } from "@/components/collection/ScaleRule";
 import { parseDimensionsInches } from "@/lib/dimensions";
 import { useInquiry } from "@/hooks/use-inquiry";
+import { catalogMemberSearch } from "@/lib/catalog-selection";
 
 import {
   VariantConfigurator,
@@ -125,10 +126,10 @@ type ProductLoad = {
 type LoadResult = ParentLoad | ProductLoad;
 
 export const Route = createFileRoute("/collection_/$slug")({
-  // `?v=` is the configurator selection. Unknown values fall back to the
-  // family lead rather than erroring, so an old link never 404s.
+  // `?v=` is an explicit member ID or a legacy label; invalid selections
+  // leave the family page available and ask the visitor to choose a piece.
   validateSearch: (search: Record<string, unknown>): { v?: string } => {
-    const v = typeof search.v === "string" ? search.v.slice(0, 80) : undefined;
+    const v = catalogMemberSearch(search.v);
     return v ? { v } : {};
   },
   // The catalog is baked (static JSON) + a live overlay behind a module-level
@@ -330,37 +331,48 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
     : null;
   const crumbLabel = categoryLabel ?? product.displayCategory;
 
-  // Configurator: only families with a declared option axis get chips. The
-  // selection lives in `?v=` so it survives a share or a reload.
+  // A named option axis is still opt-in. Unconfigured families use their
+  // real inventory item names rather than inventing a size/finish axis.
   const navigate = useNavigate();
   const { v } = Route.useSearch();
+  const members = product.variants ?? [];
   const chips = configurableVariants(product);
-  const selected = resolveVariant(product, v);
-
-  // A family with no option axis gets no chips, so `selected` is null and every
-  // read below would fall back to the family's lead row — one piece's
-  // dimensions and stock shown as if they were the whole family's. Keep the
-  // pieces listed separately instead of collapsing them onto the lead.
-  const familyPieces =
-    !selected && product.variants && product.variants.length > 1 ? product.variants : null;
+  const usesDeclaredAxis = Boolean(product.optionName) && chips.length === members.length;
+  const explicit = members.find((member) => String(member.id) === v);
+  const legacy =
+    v && product.optionName ? members.filter((member) => variantKey(member) === v) : [];
+  const selected =
+    explicit ??
+    (legacy.length === 1 ? legacy[0] : null) ??
+    (!v && members.length === 1 ? members[0] : null) ??
+    (!v && usesDeclaredAxis ? resolveVariant(product, undefined) : null);
+  const requiresSelection = members.length > 1 && !selected;
+  const familyPieces = requiresSelection ? members : null;
+  const dimensions = selected ? selected.dimensions : requiresSelection ? null : product.dimensions;
+  const description = selected
+    ? selected.description
+    : requiresSelection
+      ? null
+      : product.description;
 
   // Same inquiry tray every other product surface writes to (QuickView,
   // ShopTheLookRail, StudioBrowser, /compose). The PDP used to dead-end at
   // /contact and drop the item id — that was the conversion leak.
   const inquiry = useInquiry();
-  const inInquiry = inquiry.has(product.id);
+  const inquiryId = selected?.id ?? product.id;
+  const inInquiry = !requiresSelection && inquiry.has(inquiryId);
 
   // Measurement zone: the stage is the largest frame on the site, so it gets
   // the same architectural rules QuickView has had all along.
-  // The rulers measure one object. With no selection there is no single object,
-  // so the stage renders without them rather than measuring the lead piece.
-  const dims = familyPieces
-    ? null
-    : parseDimensionsInches(selected?.dimensions ?? product.dimensions);
+  const dims = parseDimensionsInches(dimensions);
 
   // `stockedQuantity` is a label ("2 available"). Pull the leading count so
   // the rail can show pips without inventing a new field.
-  const stockLabel = selected?.stockedQuantity ?? product.stockedQuantity ?? null;
+  const stockLabel = selected
+    ? selected.stockedQuantity
+    : requiresSelection
+      ? null
+      : (product.stockedQuantity ?? null);
   const stockCount = (() => {
     const m = stockLabel?.match(/(\d+)/);
     const n = m ? Number(m[1]) : NaN;
@@ -422,7 +434,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
           <ShareButton
             title={selected?.title ?? product.title}
             slug={product.slug ?? String(product.id)}
-            variantKey={selected ? variantKey(selected) : null}
+            variantKey={selected ? String(selected.id) : null}
           />
         </nav>
 
@@ -437,7 +449,14 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <ProductStage product={product} activeImageUrl={selected?.imageUrl ?? null} />
+                <ProductStage
+                  product={
+                    selected && !selected.imageUrl
+                      ? { ...product, images: [], primaryImage: null }
+                      : product
+                  }
+                  activeImageUrl={selected?.imageUrl ?? null}
+                />
               </div>
             </div>
             {dims && (
@@ -453,18 +472,22 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
               {crumbLabel}
             </p>
             <h1 className="font-display text-[2.25rem] md:text-[2.6rem] tracking-[0.01em] leading-[1.08] mb-8">
-              {selected?.title ?? product.title}
+              {product.title}
             </h1>
+            {selected && selected.title !== product.title && (
+              <p className="mb-5 text-sm tracking-wide text-foreground/75">{selected.title}</p>
+            )}
 
-            {chips.length > 1 && product.optionName && (
+            {members.length > 1 && (
               <VariantConfigurator
-                optionName={product.optionName}
-                variants={chips}
+                optionName={usesDeclaredAxis ? product.optionName! : "Pieces in this collection"}
+                variants={members}
+                useItemNames={!usesDeclaredAxis}
                 selected={selected}
                 onSelect={(v) =>
                   navigate({
                     to: ".",
-                    search: { v: variantKey(v) },
+                    search: { v: String(v.id) },
                     replace: true,
                     resetScroll: false,
                   })
@@ -508,14 +531,12 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                     </p>
                   </div>
                 ) : (
-                  (selected?.dimensions ?? product.dimensions) && (
+                  dimensions && (
                     <div>
                       <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                         Dimensions
                       </span>
-                      <p className="text-sm leading-relaxed tabular-nums">
-                        {selected?.dimensions ?? product.dimensions}
-                      </p>
+                      <p className="text-sm leading-relaxed tabular-nums">{dimensions}</p>
                     </div>
                   )
                 )}
@@ -544,9 +565,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
               </div>
 
               {/* Archive count — honest about what stock means. No holds, no
-                  scheduling system implied. Skipped for a family with no
-                  selection: its count belongs to the lead row, and each
-                  piece's own stock is already listed under Pieces. */}
+                  scheduling system implied. */}
               {!familyPieces && (stockCount || stockLabel || product.isCustomOrder) && (
                 <div>
                   <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
@@ -575,13 +594,13 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                 </div>
               )}
 
-              {product.description && (
+              {description && (
                 <div>
                   <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                     Notes
                   </span>
                   <p className="text-sm leading-relaxed whitespace-pre-line text-foreground/80">
-                    {product.description}
+                    {description}
                   </p>
                 </div>
               )}
@@ -591,14 +610,19 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
             <div className="mt-12 space-y-2">
               <button
                 type="button"
-                onClick={() => inquiry.toggle(product.id)}
-                className={`block w-full text-center py-5 text-[11px] tracking-[0.35em] uppercase border transition-colors ${
+                disabled={requiresSelection}
+                onClick={() => inquiry.toggle(inquiryId)}
+                className={`block w-full text-center py-5 text-[11px] tracking-[0.35em] uppercase border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                   inInquiry
                     ? "bg-background text-foreground border-foreground"
                     : "bg-foreground text-background border-foreground hover:bg-foreground/85"
                 }`}
               >
-                {inInquiry ? "Added to inquiry" : "Add to inquiry"}
+                {requiresSelection
+                  ? "Choose a piece to inquire"
+                  : inInquiry
+                    ? "Added to inquiry"
+                    : "Add to inquiry"}
               </button>
               <Link
                 to="/contact"
