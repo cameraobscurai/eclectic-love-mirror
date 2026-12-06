@@ -234,7 +234,9 @@ function MobilePosterTile({
         aria-label={`Play ${clip.label ?? clip.season} with sound`}
         className="relative block w-full overflow-hidden bg-[#f1f1f1] aspect-[3/4] focus:outline-none"
       >
-        {clip.poster && <PosterPicture clip={clip} loading="lazy" sizes="20vw" className="absolute inset-0" />}
+        {clip.poster && (
+          <PosterPicture clip={clip} loading="lazy" sizes="20vw" className="absolute inset-0" />
+        )}
       </button>
       <figcaption
         className="mt-1.5 px-1 flex items-baseline gap-1 font-brand text-charcoal"

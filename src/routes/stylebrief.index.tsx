@@ -28,8 +28,14 @@ export const Route = createFileRoute("/stylebrief/")({
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://eclectichive.com/stylebrief" },
       { name: "twitter:card", content: "summary_large_image" },
-      { property: "og:image", content: "https://eclectichive.com/media/stylebrief/howto-poster.jpg" },
-      { name: "twitter:image", content: "https://eclectichive.com/media/stylebrief/howto-poster.jpg" },
+      {
+        property: "og:image",
+        content: "https://eclectichive.com/media/stylebrief/howto-poster.jpg",
+      },
+      {
+        name: "twitter:image",
+        content: "https://eclectichive.com/media/stylebrief/howto-poster.jpg",
+      },
     ],
     links: [
       { rel: "canonical", href: "https://eclectichive.com/stylebrief" },

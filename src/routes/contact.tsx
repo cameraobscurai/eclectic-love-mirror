@@ -504,16 +504,21 @@ function ContactPage() {
               aria-hidden
               className="hidden lg:block mt-12 relative aspect-[4/5] w-full max-w-md overflow-hidden bg-charcoal ring-1 ring-charcoal/10"
             >
-              {desktopVideo && videoNear && <video
-                src="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.mp4"
-                poster={withCdnWidth("https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.jpg", 900)}
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="none"
-                className="absolute inset-0 h-full w-full object-cover"
-              />}
+              {desktopVideo && videoNear && (
+                <video
+                  src="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.mp4"
+                  poster={withCdnWidth(
+                    "https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.jpg",
+                    900,
+                  )}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="none"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
             </div>
           </aside>
 

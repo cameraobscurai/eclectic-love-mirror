@@ -131,7 +131,8 @@ export const Route = createFileRoute("/gallery")({
           as: "image" as const,
           href: renderUrl(galleryProjects[0].heroImage.src, { width: 1200, quality: 72 }),
           imageSrcSet: renderSrcSet(galleryProjects[0].heroImage.src, [800, 1200, 1600], 72),
-          imageSizes: "(min-width: 1280px) 40vw, (min-width: 1024px) 45vw, (min-width: 768px) 60vw, 85vw",
+          imageSizes:
+            "(min-width: 1280px) 40vw, (min-width: 1024px) 45vw, (min-width: 768px) 60vw, 85vw",
           fetchPriority: "high" as const,
         },
         ...(STORAGE_ORIGIN

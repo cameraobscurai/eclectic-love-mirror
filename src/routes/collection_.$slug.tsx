@@ -38,7 +38,7 @@ import { RelatedPieces } from "@/components/collection/RelatedPieces";
 import { ProductStage } from "@/components/pdp/ProductStage";
 import { ShareButton } from "@/components/pdp/ShareButton";
 import { ScaleRuleWidth, ScaleRuleHeight } from "@/components/collection/ScaleRule";
-import { parseDimensionsInches } from "@/components/collection/productPhysicalScale";
+import { parseDimensionsInches } from "@/lib/dimensions";
 import { useInquiry } from "@/hooks/use-inquiry";
 
 import {
@@ -375,7 +375,10 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-6 lg:px-12 pt-28 pb-24">
-        <nav aria-label="Breadcrumb" className="text-[10px] tracking-[0.25em] uppercase text-muted-foreground mb-10 flex items-center gap-4 flex-wrap">
+        <nav
+          aria-label="Breadcrumb"
+          className="text-[10px] tracking-[0.25em] uppercase text-muted-foreground mb-10 flex items-center gap-4 flex-wrap"
+        >
           <button
             type="button"
             onClick={() => {
@@ -500,8 +503,8 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                       })}
                     </div>
                     <p className="mt-3 text-xs leading-relaxed text-foreground/60">
-                      We confirm what&rsquo;s free for your date when you send the inquiry —
-                      nothing here is held until then.
+                      We confirm what&rsquo;s free for your date when you send the inquiry — nothing
+                      here is held until then.
                     </p>
                   </div>
                 ) : (

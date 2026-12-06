@@ -171,7 +171,12 @@ function RootShell({ children }: { children: React.ReactNode }) {
           // The load listener intentionally changes only media before hydration.
           suppressHydrationWarning
         />
-        <script dangerouslySetInnerHTML={{ __html: "(function(){var l=document.getElementById('hive-google-fonts');if(!l)return;l.addEventListener('load',function(){l.media='all'},{once:true});if(l.sheet)l.media='all'})()" }} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){var l=document.getElementById('hive-google-fonts');if(!l)return;l.addEventListener('load',function(){l.media='all'},{once:true});if(l.sheet)l.media='all'})()",
+          }}
+        />
         <noscript>
           <link rel="stylesheet" href={GOOGLE_FONTS_HREF} />
         </noscript>

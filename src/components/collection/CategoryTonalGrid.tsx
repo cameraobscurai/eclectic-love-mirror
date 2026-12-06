@@ -236,72 +236,72 @@ function TonalCell({
     // Fills its grid cell. Image absolute-fits; label absolute bottom-left
     // so the silhouette gets the full cell area for presence.
     <div role="listitem" className="min-w-0">
-    <button
-      type="button"
-      onClick={() => onSelectCategory(id)}
-      aria-label={label}
-      className="group relative min-w-0 overflow-hidden text-left transition-colors duration-300 ease-out focus:outline-none focus-visible:ring-1 focus-visible:ring-charcoal/35 focus-visible:ring-inset"
-      style={{ background: tone, touchAction: "manipulation" }}
-    >
-      {/* Image band: inset on all sides with a reserved label strip at the
+      <button
+        type="button"
+        onClick={() => onSelectCategory(id)}
+        aria-label={label}
+        className="group relative min-w-0 overflow-hidden text-left transition-colors duration-300 ease-out focus:outline-none focus-visible:ring-1 focus-visible:ring-charcoal/35 focus-visible:ring-inset"
+        style={{ background: tone, touchAction: "manipulation" }}
+      >
+        {/* Image band: inset on all sides with a reserved label strip at the
           bottom. Inside it every cover is staged in an identical SQUARE
           frame so the silhouette-area normalization below is comparable
           tile to tile. Do not go back to width/height percentage caps. */}
-      <span className="absolute inset-x-3 top-3 bottom-8 sm:inset-x-5 sm:top-5 sm:bottom-10 flex items-center justify-center pointer-events-none">
-        {heroSrc ? (
-          <span className="relative block w-full max-h-full aspect-square overflow-hidden">
-            <NormalizedProductImage
-              src={heroSrc}
-              frameAspect={1}
-              // Covers are staged in a square frame and normalized by
-              // silhouette area. The unified solver expresses that target as
-              // √area, so the tuned area fractions convert here.
-              fit={{
-                primary: "area",
-                primaryTarget: Math.sqrt(COVER_AREA[id] ?? COVER_AREA_DEFAULT),
-                secondaryMax: 0.88,
-                widthMax: 0.88,
-                heightMax: 0.88,
-                anchor: "center",
-                anchorY: 0.5,
-                centerX: 0.5,
-                clampMin: 0.3,
-                clampMax: 1.2,
-                fallback: { scale: 0.95, cx: 0.5, cy: 0.5, bottom: 0.75, top: 0.25 },
-              }}
-              eager={priority}
-              sizes="(min-width: 1024px) 20vw, (min-width: 640px) 32vw, 48vw"
-              alt={heroAlt}
-              width={600}
-              height={600}
-              loading={priority ? "eager" : "lazy"}
-              decoding="async"
-              {...({ fetchPriority: "auto" } as Record<string, string>)}
-              draggable={false}
-              className="absolute inset-0 h-full w-full object-contain transition-transform duration-[260ms] ease-out"
-            />
-          </span>
-        ) : null}
-      </span>
+        <span className="absolute inset-x-3 top-3 bottom-8 sm:inset-x-5 sm:top-5 sm:bottom-10 flex items-center justify-center pointer-events-none">
+          {heroSrc ? (
+            <span className="relative block w-full max-h-full aspect-square overflow-hidden">
+              <NormalizedProductImage
+                src={heroSrc}
+                frameAspect={1}
+                // Covers are staged in a square frame and normalized by
+                // silhouette area. The unified solver expresses that target as
+                // √area, so the tuned area fractions convert here.
+                fit={{
+                  primary: "area",
+                  primaryTarget: Math.sqrt(COVER_AREA[id] ?? COVER_AREA_DEFAULT),
+                  secondaryMax: 0.88,
+                  widthMax: 0.88,
+                  heightMax: 0.88,
+                  anchor: "center",
+                  anchorY: 0.5,
+                  centerX: 0.5,
+                  clampMin: 0.3,
+                  clampMax: 1.2,
+                  fallback: { scale: 0.95, cx: 0.5, cy: 0.5, bottom: 0.75, top: 0.25 },
+                }}
+                eager={priority}
+                sizes="(min-width: 1024px) 20vw, (min-width: 640px) 32vw, 48vw"
+                alt={heroAlt}
+                width={600}
+                height={600}
+                loading={priority ? "eager" : "lazy"}
+                decoding="async"
+                {...({ fetchPriority: "auto" } as Record<string, string>)}
+                draggable={false}
+                className="absolute inset-0 h-full w-full object-contain transition-transform duration-[260ms] ease-out"
+              />
+            </span>
+          ) : null}
+        </span>
 
-      <span
-        className="absolute left-2 right-2 bottom-2 sm:left-4 sm:right-4 sm:bottom-3 uppercase pointer-events-none"
-        style={{
-          fontFamily: "var(--font-sans)",
-          letterSpacing: "0.08em",
-          color: "#1a1a1a",
-          lineHeight: 1.15,
-          fontSize: "clamp(10px, 0.9vw, 12px)",
-          // 2-line allowance, no ellipsis — labels like "BENCHES &
-          // OTTOMANS" and "COCKTAIL TABLES" wrap naturally instead of clip.
-          wordBreak: "normal",
-          overflowWrap: "break-word",
-          hyphens: "none",
-        }}
-      >
-        {label}
-      </span>
-    </button>
+        <span
+          className="absolute left-2 right-2 bottom-2 sm:left-4 sm:right-4 sm:bottom-3 uppercase pointer-events-none"
+          style={{
+            fontFamily: "var(--font-sans)",
+            letterSpacing: "0.08em",
+            color: "#1a1a1a",
+            lineHeight: 1.15,
+            fontSize: "clamp(10px, 0.9vw, 12px)",
+            // 2-line allowance, no ellipsis — labels like "BENCHES &
+            // OTTOMANS" and "COCKTAIL TABLES" wrap naturally instead of clip.
+            wordBreak: "normal",
+            overflowWrap: "break-word",
+            hyphens: "none",
+          }}
+        >
+          {label}
+        </span>
+      </button>
     </div>
   );
 }

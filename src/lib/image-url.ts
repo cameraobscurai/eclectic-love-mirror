@@ -21,7 +21,10 @@ export function withCdnWidth(url: string | null | undefined, width: number): str
     // Supabase Storage: rewrite /object/public/ → /render/image/public/?width=
     // so multi-MB owner-uploaded PNGs (e.g. category covers) get served as
     // right-sized WebP instead of forcing the browser to decode the original.
-    if (u.hostname.endsWith(".supabase.co") && /\/storage\/v1\/(object\/public|render\/image\/public)\//.test(u.pathname)) {
+    if (
+      u.hostname.endsWith(".supabase.co") &&
+      /\/storage\/v1\/(object\/public|render\/image\/public)\//.test(u.pathname)
+    ) {
       u.pathname = u.pathname.replace(
         "/storage/v1/object/public/",
         "/storage/v1/render/image/public/",
@@ -47,7 +50,9 @@ export function withCdnWidth(url: string | null | undefined, width: number): str
 export function buildCdnSrcSet(url: string | null | undefined, widths: number[]): string {
   if (!url) return "";
   const isSqs = url.includes("squarespace-cdn.com");
-  const isSupabase = /\.supabase\.co\/storage\/v1\/(object\/public|render\/image\/public)\//.test(url);
+  const isSupabase = /\.supabase\.co\/storage\/v1\/(object\/public|render\/image\/public)\//.test(
+    url,
+  );
   if (!isSqs && !isSupabase) return "";
   return widths.map((w) => `${withCdnWidth(url, w)} ${w}w`).join(", ");
 }

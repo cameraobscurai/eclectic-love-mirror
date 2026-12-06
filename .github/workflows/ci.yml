@@ -35,8 +35,11 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # `tsgo` is not a dependency (and not an npm package), so `bunx tsgo`
+      # 404s before checking a single file. tsc ships with the locked
+      # typescript devDependency.
       - name: Typecheck
-        run: bunx tsgo --noEmit
+        run: bunx tsc --noEmit
 
       # Lint IS a gate now. The 12.9k-problem backlog was 12.8k prettier
       # findings, cleared in a single formatting-only pass; the residue is 100

@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
@@ -23,6 +24,11 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:8080",
     trace: "retain-on-failure",
-    launchOptions: { executablePath: "/bin/chromium", args: ["--no-sandbox"] },
+    // /bin/chromium exists in the Lovable sandbox only; CI uses the Playwright
+    // build that `bunx playwright install` puts in place (same as tile-fit-harness).
+    launchOptions: {
+      executablePath: fs.existsSync("/bin/chromium") ? "/bin/chromium" : undefined,
+      args: ["--no-sandbox"],
+    },
   },
 });

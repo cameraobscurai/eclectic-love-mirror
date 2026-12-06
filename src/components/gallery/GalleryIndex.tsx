@@ -164,25 +164,27 @@ export function GalleryIndex({ projects, onOpen }: GalleryIndexProps) {
                 isStorage && !isVideo ? renderUrl(heroSrc, { width: 900, quality: 72 }) : heroSrc;
               return (
                 <div className="relative w-full h-[calc(100vh-8rem)] overflow-hidden bg-charcoal ring-1 ring-cream/10">
-                  {desktopPreview && previewNear && (isVideo ? (
-                    <video
-                      key={heroSrc}
-                      src={heroSrc}
-                      poster={posterSrc}
-                      autoPlay
-                      muted
-                      loop
-                      playsInline
-                      preload="metadata"
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ) : (
-                    <CrossfadeImage
-                      srcKey={heroSrc}
-                      src={displaySrc}
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ))}
+                  {desktopPreview &&
+                    previewNear &&
+                    (isVideo ? (
+                      <video
+                        key={heroSrc}
+                        src={heroSrc}
+                        poster={posterSrc}
+                        autoPlay
+                        muted
+                        loop
+                        playsInline
+                        preload="metadata"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    ) : (
+                      <CrossfadeImage
+                        srcKey={heroSrc}
+                        src={displaySrc}
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    ))}
                   <div className="absolute inset-x-0 top-0 p-6 bg-gradient-to-b from-charcoal/70 to-transparent">
                     <p className="text-[10px] uppercase tracking-[0.32em] text-cream/70">
                       {hoverProject ? "In focus" : "In motion"}

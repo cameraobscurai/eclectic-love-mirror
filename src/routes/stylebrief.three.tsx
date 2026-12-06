@@ -37,7 +37,10 @@ export const Route = createFileRoute("/stylebrief/three")({
       { title: "3D · Studio — Eclectic Hive" },
       { name: "description", content: "Explore furniture models from the Eclectic Hive Studio." },
       { property: "og:title", content: "3D · Studio — Eclectic Hive" },
-      { property: "og:description", content: "Explore furniture models from the Eclectic Hive Studio." },
+      {
+        property: "og:description",
+        content: "Explore furniture models from the Eclectic Hive Studio.",
+      },
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://eclectichive.com/stylebrief/three" },
       { name: "twitter:card", content: "summary_large_image" },
