@@ -61,7 +61,8 @@ async function openFamilyBoard(page: Page, title: string) {
 
 test.describe("Family board — writable variant workflow", () => {
   test.skip(
-    process.env["LOVABLE_BROWSER_AUTH_STATUS"] !== "injected",
+    process.env["E2E_ISOLATED_BACKEND"] !== "true" ||
+      process.env["LOVABLE_BROWSER_AUTH_STATUS"] !== "injected",
     "Needs an injected admin session; sign in via the preview first.",
   );
 
@@ -211,8 +212,8 @@ test.describe("Family board — writable variant workflow", () => {
     expect(new URL(page.url()).searchParams.get("cat")).toBe("tableware");
     expect(new URL(page.url()).searchParams.get("id")).not.toBe(currentId);
     await whiteWine.getByRole("button", { name: /Edit item Sage Red Wine Glass/i }).click();
-    await expect(page.getByRole("dialog", { name: /Edit Sage Red Wine Glass/i }).locator("#f-title"))
-      .toHaveValue(original);
+    await expect(
+      page.getByRole("dialog", { name: /Edit Sage Red Wine Glass/i }).locator("#f-title"),
+    ).toHaveValue(original);
   });
-
 });

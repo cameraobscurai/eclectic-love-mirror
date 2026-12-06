@@ -24,7 +24,6 @@ import {
 } from "@tanstack/react-router";
 import { type CollectionProduct } from "@/lib/phase3-catalog";
 import { getPdpProduct, getParentFallbackImage } from "@/lib/pdp.functions";
-import { Navigation } from "@/components/navigation";
 import {
   PARENT_LABELS,
   PARENT_SUBS,
@@ -41,6 +40,7 @@ import { ShareButton } from "@/components/pdp/ShareButton";
 import { ScaleRuleWidth, ScaleRuleHeight } from "@/components/collection/ScaleRule";
 import { parseDimensionsInches } from "@/lib/physical-dimensions";
 import { useInquiry } from "@/hooks/use-inquiry";
+import { catalogMemberSearch } from "@/lib/catalog-selection";
 
 import {
   VariantConfigurator,
@@ -126,10 +126,10 @@ type ProductLoad = {
 type LoadResult = ParentLoad | ProductLoad;
 
 export const Route = createFileRoute("/collection_/$slug")({
-  // `?v=` is the configurator selection. Unknown values fall back to the
-  // family lead rather than erroring, so an old link never 404s.
+  // `?v=` is an explicit member ID or a legacy label; invalid selections
+  // leave the family page available and ask the visitor to choose a piece.
   validateSearch: (search: Record<string, unknown>): { v?: string } => {
-    const v = typeof search.v === "string" ? search.v.slice(0, 80) : undefined;
+    const v = catalogMemberSearch(search.v);
     return v ? { v } : {};
   },
   // The catalog is baked (static JSON) + a live overlay behind a module-level
@@ -221,10 +221,12 @@ export const Route = createFileRoute("/collection_/$slug")({
     // a purchasable offer or a price the customer cannot obtain here.
     const jsonLd = {
       "@context": "https://schema.org",
-      "@type": "ItemPage",
+      "@type": "Product",
       name: product.title,
       description: desc,
       url,
+      sku: product.id,
+      brand: { "@type": "Brand", name: "Eclectic Hive" },
       ...(img ? { image: img } : {}),
     };
 
@@ -236,6 +238,7 @@ export const Route = createFileRoute("/collection_/$slug")({
         { property: "og:description", content: desc.slice(0, 300) },
         { property: "og:url", content: url },
         { property: "og:type", content: "product" },
+        { name: "twitter:card", content: "summary_large_image" },
         ...(img
           ? [
               { property: "og:image", content: img },
@@ -255,8 +258,7 @@ export const Route = createFileRoute("/collection_/$slug")({
   errorComponent: ({ error }) => <ErrorComponent error={error} />,
   notFoundComponent: () => (
     <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="mx-auto max-w-3xl px-6 py-32 text-center">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-3xl px-6 py-32 text-center">
         <h1 className="font-display text-3xl tracking-wide uppercase mb-4">Piece Not Found</h1>
         <p className="text-sm tracking-widest uppercase text-muted-foreground mb-8">
           This item may have been retired or renamed.
@@ -284,10 +286,12 @@ function ParentLandingPage({ parent }: { parent: ParentId }) {
   const label = PARENT_LABELS[parent];
   const desc = PARENT_DESCRIPTIONS[parent];
   const img = absoluteCover(parent);
+  const heroGroup = PARENT_HERO_GROUP[parent];
+  const heroPicture = heroGroup ? CATEGORY_COVERS[heroGroup] : undefined;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <main id="main-content" className="mx-auto max-w-4xl px-6 py-32 text-center">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-4xl px-6 py-32 text-center">
         <p className="text-[10px] tracking-[0.3em] uppercase text-muted-foreground mb-6">
           The Collection
         </p>
@@ -296,6 +300,9 @@ function ParentLandingPage({ parent }: { parent: ParentId }) {
         {img && (
           <img
             src={img}
+            width={heroPicture?.img.w}
+            height={heroPicture?.img.h}
+            fetchPriority="high"
             alt={`${label} — Eclectic Hive`}
             className="w-full max-w-2xl mx-auto h-auto object-contain mb-10"
             loading="eager"
@@ -332,15 +339,21 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
   const chips = configurableVariants(product);
   const usesDeclaredAxis = Boolean(product.optionName) && chips.length === members.length;
   const explicit = members.find((member) => String(member.id) === v);
-  const legacy = v && product.optionName ? members.filter((member) => variantKey(member) === v) : [];
+  const legacy =
+    v && product.optionName ? members.filter((member) => variantKey(member) === v) : [];
   const selected =
     explicit ??
     (legacy.length === 1 ? legacy[0] : null) ??
     (!v && members.length === 1 ? members[0] : null) ??
     (!v && usesDeclaredAxis ? resolveVariant(product, undefined) : null);
   const requiresSelection = members.length > 1 && !selected;
+  const familyPieces = requiresSelection ? members : null;
   const dimensions = selected ? selected.dimensions : requiresSelection ? null : product.dimensions;
-  const description = selected ? selected.description : requiresSelection ? null : product.description;
+  const description = selected
+    ? selected.description
+    : requiresSelection
+      ? null
+      : product.description;
 
   // Same inquiry tray every other product surface writes to (QuickView,
   // ShopTheLookRail, StudioBrowser, /compose). The PDP used to dead-end at
@@ -357,7 +370,9 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
   // the rail can show pips without inventing a new field.
   const stockLabel = selected
     ? selected.stockedQuantity
-    : requiresSelection ? null : (product.stockedQuantity ?? null);
+    : requiresSelection
+      ? null
+      : (product.stockedQuantity ?? null);
   const stockCount = (() => {
     const m = stockLabel?.match(/(\d+)/);
     const n = m ? Number(m[1]) : NaN;
@@ -371,9 +386,11 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <Navigation />
-      <main className="mx-auto max-w-7xl px-6 lg:px-12 pt-28 pb-24">
-        <nav className="text-[10px] tracking-[0.25em] uppercase text-muted-foreground mb-10 flex items-center gap-4 flex-wrap">
+      <main id="main-content" tabIndex={-1} className="mx-auto max-w-7xl px-6 lg:px-12 pt-28 pb-24">
+        <nav
+          aria-label="Breadcrumb"
+          className="text-[10px] tracking-[0.25em] uppercase text-muted-foreground mb-10 flex items-center gap-4 flex-wrap"
+        >
           <button
             type="button"
             onClick={() => {
@@ -432,7 +449,14 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <ProductStage product={product} activeImageUrl={selected?.imageUrl ?? null} />
+                <ProductStage
+                  product={
+                    selected && !selected.imageUrl
+                      ? { ...product, images: [], primaryImage: null }
+                      : product
+                  }
+                  activeImageUrl={selected?.imageUrl ?? null}
+                />
               </div>
             </div>
             {dims && (
@@ -474,15 +498,47 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
             <div className="border-t border-foreground/10 pt-8 space-y-8">
               {/* Specs on one row — no 2-col grid with a hole in it. */}
               <div className="flex flex-wrap items-start gap-x-10 gap-y-6">
-                {(dimensions) && (
+                {familyPieces ? (
                   <div>
                     <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
-                      Dimensions
+                      Pieces
                     </span>
-                    <p className="text-sm leading-relaxed tabular-nums">
-                      {dimensions}
+                    <div className="space-y-3">
+                      {familyPieces.map((v) => {
+                        const name = (v.title ?? "").trim() || (v.label ?? "").trim();
+                        const d = (v.dimensions ?? "").trim();
+                        const q = (v.stockedQuantity ?? "").trim();
+                        if (!name && !d && !q) return null;
+                        return (
+                          <div key={v.id}>
+                            {name && (
+                              <span className="block text-xs leading-relaxed text-foreground/70 mb-1">
+                                {name}
+                              </span>
+                            )}
+                            {(d || q) && (
+                              <p className="text-sm leading-relaxed tabular-nums">
+                                {[d, q].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <p className="mt-3 text-xs leading-relaxed text-foreground/60">
+                      We confirm what&rsquo;s free for your date when you send the inquiry — nothing
+                      here is held until then.
                     </p>
                   </div>
+                ) : (
+                  dimensions && (
+                    <div>
+                      <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
+                        Dimensions
+                      </span>
+                      <p className="text-sm leading-relaxed tabular-nums">{dimensions}</p>
+                    </div>
+                  )
                 )}
                 {(swatches.length > 0 || colorLine) && (
                   <div>
@@ -510,7 +566,7 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
 
               {/* Archive count — honest about what stock means. No holds, no
                   scheduling system implied. */}
-              {(stockCount || stockLabel || product.isCustomOrder) && (
+              {!familyPieces && (stockCount || stockLabel || product.isCustomOrder) && (
                 <div>
                   <span className="block text-[9px] tracking-[0.25em] uppercase text-muted-foreground mb-2">
                     In the archive
@@ -562,7 +618,11 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                     : "bg-foreground text-background border-foreground hover:bg-foreground/85"
                 }`}
               >
-                {requiresSelection ? "Choose a piece to inquire" : inInquiry ? "Added to inquiry" : "Add to inquiry"}
+                {requiresSelection
+                  ? "Choose a piece to inquire"
+                  : inInquiry
+                    ? "Added to inquiry"
+                    : "Add to inquiry"}
               </button>
               <Link
                 to="/contact"

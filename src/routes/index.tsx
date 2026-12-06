@@ -29,6 +29,10 @@ export const Route = createFileRoute("/")({
         content: "Cinematic, art-forward environments for weddings, galas, and corporate events.",
       },
       { property: "og:url", content: "https://eclectichive.com/" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
+      { name: "twitter:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
     ],
     links: [
       { rel: "canonical", href: "https://eclectichive.com/" },
@@ -39,6 +43,7 @@ export const Route = createFileRoute("/")({
         rel: "preload",
         as: "image",
         href: "/media/home/02-poster.avif",
+        media: "(min-width: 768px)",
         type: "image/avif",
         fetchPriority: "high",
       },
@@ -46,6 +51,7 @@ export const Route = createFileRoute("/")({
         rel: "preload",
         as: "image",
         href: "/media/home/01-poster.avif",
+        media: "(max-width: 767px)",
         type: "image/avif",
         fetchPriority: "high",
       },
@@ -134,7 +140,7 @@ function HomePage() {
   const [loaded] = useState(true);
 
   return (
-    <main id="main-content" className="bg-paper">
+    <main id="main-content" tabIndex={-1} className="bg-paper">
       {/* Mobile-only full-viewport sequential video reel. Sits behind the fixed transparent nav.
           Wordmark sits inside a frosted glass band (no drop-shadow, no radial vignette) —
           matches the brand baseline ("Amangiri photo + frosted glass band wordmark"). */}

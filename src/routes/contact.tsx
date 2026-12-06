@@ -2,10 +2,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useInquiry } from "@/hooks/use-inquiry";
+import { indexInquiryProducts } from "@/lib/catalog-selection";
 import { withCdnWidth } from "@/lib/image-url";
+import { useNearViewport } from "@/hooks/useNearViewport";
 import { analytics } from "@/lib/analytics";
 import { getCollectionCatalog } from "@/lib/phase3-catalog";
-import { indexInquiryProducts } from "@/lib/catalog-selection";
 
 // ---------------------------------------------------------------------------
 // Contact — one editorial intake form (no wizard, no steppers).
@@ -59,16 +60,10 @@ export const Route = createFileRoute("/contact")({
       { property: "og:title", content: "Inquire — Eclectic Hive, Denver" },
       { property: "og:description", content: `Denver event design + rentals · ${SUPPORT_EMAIL}` },
       { property: "og:url", content: "https://eclectichive.com/contact" },
-      {
-        property: "og:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { property: "og:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
+      { name: "twitter:image", content: "https://eclectichive.com/media/home/01-poster.webp" },
     ],
     links: [{ rel: "canonical", href: "https://eclectichive.com/contact" }],
   }),
@@ -83,6 +78,15 @@ interface SelectedPiece {
 }
 
 function ContactPage() {
+  const { ref: videoFrameRef, near: videoNear } = useNearViewport<HTMLDivElement>();
+  const [desktopVideo, setDesktopVideo] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktopVideo(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
   const { ids: storeIds, clear: clearInquiry, remove: removeFromInquiry } = useInquiry();
 
   // Merge URL ?items=… with local inquiry store. URL wins for ordering.
@@ -447,6 +451,8 @@ function ContactPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       className="min-h-screen bg-cream text-charcoal pb-24 lg:pb-32"
       style={{
         paddingTop: "calc(var(--nav-h) + clamp(1.5rem, 3vw, 2rem))",
@@ -495,19 +501,25 @@ function ContactPage() {
 
             {/* Editorial video accent — desktop only */}
             <div
+              ref={videoFrameRef}
               aria-hidden
               className="hidden lg:block mt-12 relative aspect-[4/5] w-full max-w-md overflow-hidden bg-charcoal ring-1 ring-charcoal/10"
             >
-              <video
-                src="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.mp4"
-                poster="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.jpg"
-                autoPlay
-                muted
-                loop
-                playsInline
-                preload="metadata"
-                className="absolute inset-0 h-full w-full object-cover"
-              />
+              {desktopVideo && videoNear && (
+                <video
+                  src="https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.mp4"
+                  poster={withCdnWidth(
+                    "https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/videos/dunton-easton/01-rehearsal.jpg",
+                    900,
+                  )}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  preload="none"
+                  className="absolute inset-0 h-full w-full object-cover"
+                />
+              )}
             </div>
           </aside>
 
@@ -649,6 +661,8 @@ function ContactPage() {
                                   {thumb ? (
                                     <img
                                       src={thumb}
+                                      width={56}
+                                      height={56}
                                       alt=""
                                       loading="lazy"
                                       decoding="async"

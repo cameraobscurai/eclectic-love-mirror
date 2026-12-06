@@ -17,7 +17,17 @@ const mod = (n: number, m: number) => ((n % m) + m) % m;
 export const Route = createFileRoute("/sketch")({
   loader: () => listSketches(),
   head: () => ({
-    meta: [{ title: "Sketchbook — Archive 001" }, { name: "robots", content: "noindex, nofollow" }],
+    meta: [
+      { title: "Sketchbook — Archive 001 | Eclectic Hive" },
+      { name: "description", content: "The Eclectic Hive sketchbook and visual archive." },
+      { property: "og:title", content: "Sketchbook — Archive 001 | Eclectic Hive" },
+      { property: "og:description", content: "The Eclectic Hive sketchbook and visual archive." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/sketch" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/sketch" }],
   }),
   component: SketchPage,
   errorComponent: ({ error }) => (

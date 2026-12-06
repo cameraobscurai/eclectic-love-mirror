@@ -62,7 +62,9 @@ export function GalleryProjectCard({
                 : undefined
             }
             alt={project.heroImage.alt}
-            loading={index < 2 ? "eager" : "lazy"}
+            loading={index === 0 ? "eager" : "lazy"}
+            width={1200}
+            height={1500}
             decoding="async"
             {...(index === 0 ? ({ fetchPriority: "high" } as Record<string, string>) : {})}
             className="gallery-card-img absolute inset-0 w-full h-full object-cover will-change-transform"

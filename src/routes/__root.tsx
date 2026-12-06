@@ -34,6 +34,7 @@ declare global {
 import appCss from "../styles.css?url";
 import saolRegular from "../assets/fonts/SaolDisplay-Regular.woff2?url";
 import saolSemibold from "../assets/fonts/SaolDisplay-Semibold.woff2?url";
+import saolItalic from "../assets/fonts/SaolDisplay-LightItalic.woff2?url";
 
 function NotFoundComponent() {
   return (
@@ -80,26 +81,13 @@ export const Route = createRootRoute({
       { property: "og:site_name", content: "ECLECTIC HIVE" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
-      {
-        property: "og:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
-      {
-        name: "twitter:image",
-        content:
-          "https://storage.googleapis.com/gpt-engineer-file-uploads/BmgCc4OLNyNSZ471TxWoDK8we002/social-images/social-1778320784967-Screenshot_2026-05-09_at_3.59.24_AM.webp",
-      },
       { name: "google-site-verification", content: "uiC6Uylte-uDMLi1vmcTQZ4b3s3Om3rnI4v-vTDl-uk" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Cormorant:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&display=swap",
-      },
+      // Loaded non-blocking from RootShell with the same font URL.
       // Preload Saol so it's fetched before first paint and we never
       // flash a fallback serif. `as: "font"` + `crossOrigin: "anonymous"`
       // are required for the browser to actually use the preload.
@@ -113,6 +101,13 @@ export const Route = createRootRoute({
       {
         rel: "preload",
         href: saolSemibold,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous",
+      },
+      {
+        rel: "preload",
+        href: saolItalic,
         as: "font",
         type: "font/woff2",
         crossOrigin: "anonymous",
@@ -142,6 +137,9 @@ export const Route = createRootRoute({
 // hover, which previously caused /collection (~900 tiles) to spin up on
 // cursor pass and starve the active route. Legacy redirect routes are
 // also excluded so we never prerender a page whose only job is to bounce.
+const GOOGLE_FONTS_HREF =
+  "https://fonts.googleapis.com/css2?family=Cormorant:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=Inter:wght@300;400;500;600&display=swap";
+
 const SPECULATION_RULES = JSON.stringify({
   prerender: [
     {
@@ -165,14 +163,30 @@ function RootShell({ children }: { children: React.ReactNode }) {
     <html lang="en" className="bg-charcoal">
       <head>
         <HeadContent />
+        <link
+          rel="stylesheet"
+          href={GOOGLE_FONTS_HREF}
+          media="print"
+          id="hive-google-fonts"
+          // The load listener intentionally changes only media before hydration.
+          suppressHydrationWarning
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "(function(){var l=document.getElementById('hive-google-fonts');if(!l)return;l.addEventListener('load',function(){l.media='all'},{once:true});if(l.sheet)l.media='all'})()",
+          }}
+        />
+        <noscript>
+          <link rel="stylesheet" href={GOOGLE_FONTS_HREF} />
+        </noscript>
         <script type="speculationrules" dangerouslySetInnerHTML={{ __html: SPECULATION_RULES }} />
       </head>
       <body className="antialiased">
         {children}
-        <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} />
         <script
           dangerouslySetInnerHTML={{
-            __html: `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: false });`,
+            __html: `window.dataLayer = window.dataLayer || [];function gtag(){dataLayer.push(arguments);}gtag('js', new Date());gtag('config', '${GA_MEASUREMENT_ID}', { send_page_view: false });(function(){function l(){var s=document.createElement('script');s.async=true;s.src='https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}';document.head.appendChild(s)}window.addEventListener('load',function(){'requestIdleCallback' in window?requestIdleCallback(l,{timeout:3000}):setTimeout(l,1)},{once:true})})();`,
           }}
         />
         <Scripts />
@@ -267,6 +281,13 @@ function RootComponent() {
 
       <a
         href="#main-content"
+        onClick={() => {
+          const main = document.querySelector("main");
+          if (!main) return;
+          main.id = "main-content";
+          main.tabIndex = -1;
+          main.focus({ preventScroll: true });
+        }}
         className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:px-4 focus:py-2 focus:bg-charcoal focus:text-cream focus:outline-none"
       >
         Skip to main content

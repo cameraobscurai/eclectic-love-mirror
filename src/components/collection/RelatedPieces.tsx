@@ -16,6 +16,7 @@
 // a client can assemble a lounge from one page instead of six round-trips.
 
 import { useEffect, useState } from "react";
+import { withCdnWidth } from "@/lib/image-url";
 
 import { getCollectionCatalog, type CollectionProduct } from "@/lib/phase3-catalog";
 import { useInquiry } from "@/hooks/use-inquiry";
@@ -275,7 +276,9 @@ function RelatedRail({
                 <div className="aspect-[4/5] bg-muted/30 overflow-hidden mb-3">
                   {img ? (
                     <img
-                      src={img}
+                      src={withCdnWidth(img, 480)}
+                      width={480}
+                      height={600}
                       alt={p.primaryImage?.altText || p.title}
                       loading="lazy"
                       decoding="async"
@@ -294,7 +297,13 @@ function RelatedRail({
                   if ((p.variants?.length ?? 0) > 1) openQuickView(p.slug ?? p.id);
                   else inquiry.toggle(p.id);
                 }}
-                aria-label={(p.variants?.length ?? 0) > 1 ? `Choose a piece from ${p.title}` : added ? `Remove ${p.title} from inquiry` : `Add ${p.title} to inquiry`}
+                aria-label={
+                  (p.variants?.length ?? 0) > 1
+                    ? `Choose a piece from ${p.title}`
+                    : added
+                      ? `Remove ${p.title} from inquiry`
+                      : `Add ${p.title} to inquiry`
+                }
                 title={added ? "In your inquiry" : "Add to inquiry"}
                 className={`absolute top-2 right-2 h-8 w-8 flex items-center justify-center text-sm leading-none border transition-all focus:outline-none focus-visible:ring-1 focus-visible:ring-foreground/40 ${
                   added

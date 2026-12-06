@@ -70,4 +70,3 @@ export function parseWidthInches(dimensions: string | null | undefined): number 
   const triple = s.match(new RegExp(`${NUM}${UNIT}[x×]\\s*\\d+(?:\\.\\d+)?`, "i"));
   return triple ? sane(Number(triple[1])) : null;
 }
-

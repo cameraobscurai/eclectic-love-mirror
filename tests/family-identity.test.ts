@@ -6,7 +6,12 @@ import {
   type CollectionProduct,
   type LiveOverlayRow,
 } from "@/lib/phase3-catalog";
-import { indexInquiryProducts } from "@/lib/catalog-selection";
+import {
+  catalogMemberSearch,
+  findCatalogMember,
+  findMemberImageIndex,
+  indexInquiryProducts,
+} from "@/lib/catalog-selection";
 
 const base = catalog as unknown as CatalogPayload;
 const families = base.products.filter((p) => p.variants?.length);
@@ -40,6 +45,12 @@ const findSage = (overlay: Map<string, LiveOverlayRow>, deleted = new Set<string
   mergeCollectionCatalog(base, overlay, deleted).products.find((p) => p.slug === sage.slug);
 
 describe("family identity through publication", () => {
+  it("preserves numeric RMS search IDs and legacy labels through URL validation", () => {
+    expect(catalogMemberSearch(2950)).toBe("2950");
+    expect(catalogMemberSearch("2951")).toBe("2951");
+    expect(catalogMemberSearch("single-5")).toBe("single-5");
+    expect(catalogMemberSearch({ id: "2950" })).toBeUndefined();
+  });
   it("preserves every baked family title with legacy item-only overlays", () => {
     expect(families.length).toBeGreaterThan(0);
     const overlay = new Map<string, LiveOverlayRow>();
@@ -53,7 +64,10 @@ describe("family identity through publication", () => {
     for (const p of families) {
       const actual = merged.products.find((x) => x.slug === p.slug)!;
       expect(actual.title, p.slug).toBe(p.title);
-      expect(actual.variants?.map((v) => v.id), p.slug).toEqual(p.variants?.map((v) => v.id));
+      expect(
+        actual.variants?.map((v) => v.id),
+        p.slug,
+      ).toEqual(p.variants?.map((v) => v.id));
     }
   });
 
@@ -89,17 +103,22 @@ describe("family identity through publication", () => {
   it("folds a newly assigned member into the family without a duplicate card", () => {
     const standalone = base.products.find((p) => !p.variants?.length)!;
     const overlay = familyRows();
-    overlay.set(standalone.id, row({
-      title: standalone.title,
-      family_id: sage.familyId,
-      family_title: "Sage Glassware",
-      public_ready: true,
-    }));
+    overlay.set(
+      standalone.id,
+      row({
+        title: standalone.title,
+        family_id: sage.familyId,
+        family_title: "Sage Glassware",
+        public_ready: true,
+      }),
+    );
     const result = mergeCollectionCatalog(base, overlay, new Set());
     expect(result.products.some((p) => p.slug === standalone.slug)).toBe(false);
-    expect(result.products.find((p) => p.slug === sage.slug)?.variants?.some(
-      (v) => v.id === standalone.id,
-    )).toBe(true);
+    expect(
+      result.products
+        .find((p) => p.slug === sage.slug)
+        ?.variants?.some((v) => v.id === standalone.id),
+    ).toBe(true);
   });
 
   it("resolves every inquiry item separately, including a zero count", () => {
@@ -110,5 +129,52 @@ describe("family identity through publication", () => {
     expect(index.get("2951")?.title).toMatch(/white wine/i);
     expect(index.get("2951")?.stockedQuantity).toBe("0 available");
     expect(index.get("2951")?.primaryImage?.url).toMatch(/white(?:%20|\+| )wine/i);
+  });
+
+  it("preserves every canonical family URL when the lead changes", () => {
+    const result = findSage(familyRows())!;
+    expect(result.slug).toBe(sage.slug);
+    expect(result.sourceUrl).toBe(sage.sourceUrl);
+  });
+
+  it("keeps baked member photography when a sibling is the only live photo row", () => {
+    const overlay = new Map([["2950", row({ images: ["https://example.com/opaque-new.jpg"] })]]);
+    const result = findSage(overlay)!;
+    const whiteWine = result.variants!.find((member) => member.id === "2951")!;
+    expect(findMemberImageIndex(result, whiteWine)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("advances a changed sibling's gallery photo version without editing the lead", () => {
+    const overlay = familyRows();
+    const lead = overlay.get("2950")!;
+    const member = overlay.get("2951")!;
+    const opaqueUrl = "https://example.supabase.co/storage/v1/object/public/photos/opaque.png?v=1";
+    overlay.set("2950", { ...lead, images_version: 2_000_000_000 });
+    overlay.set("2951", { ...member, images: [opaqueUrl], images_version: 2_000_000_010 });
+    const result = findSage(overlay)!;
+    const whiteWine = findCatalogMember(result, "2951")!;
+    const galleryIndex = findMemberImageIndex(result, whiteWine);
+    expect(galleryIndex).toBeGreaterThanOrEqual(0);
+    expect(result.images[galleryIndex].url).toContain("v=2000000010");
+    expect(whiteWine.imageUrl).toContain("v=2000000010");
+    expect(new URL(whiteWine.imageUrl!).searchParams.getAll("v")).toHaveLength(1);
+  });
+
+  it("allows exact member selection when its image is unavailable", () => {
+    const result = findSage(familyRows())!;
+    const member = result.variants![1];
+    member.imageUrl = null;
+    expect(findCatalogMember(result, member.id)).toBe(member);
+    expect(findMemberImageIndex(result, member)).toBe(-1);
+    expect(indexInquiryProducts([result]).get(member.id)?.primaryImage).toBeNull();
+  });
+
+  it("does not erase standalone baked dimensions from a legacy null overlay", () => {
+    const standalone = base.products.find((p) => !p.variants?.length && p.dimensions)!;
+    const overlay = new Map([[standalone.id, row({ dimensions_raw: null })]]);
+    const result = mergeCollectionCatalog(base, overlay, new Set());
+    expect(result.products.find((p) => p.id === standalone.id)?.dimensions).toBe(
+      standalone.dimensions,
+    );
   });
 });

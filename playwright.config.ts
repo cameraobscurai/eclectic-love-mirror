@@ -1,8 +1,9 @@
+import { existsSync } from "node:fs";
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: ".",
-  // CI gate = console + network health only.
+  // Safe public checks and isolated admin workflows; live writes require opt-in.
 
   testMatch: [
     "console-health.spec.ts",
@@ -11,6 +12,8 @@ export default defineConfig({
     "quickview-view-full-page.spec.ts",
     "inventory-e2e.spec.ts",
     "family-board.spec.ts",
+    "admin-member-isolation.spec.ts",
+    "public-family-identity.spec.ts",
     "layout-visual.spec.ts",
   ],
   fullyParallel: false,
@@ -23,6 +26,9 @@ export default defineConfig({
   use: {
     baseURL: "http://localhost:8080",
     trace: "retain-on-failure",
-    launchOptions: { executablePath: "/bin/chromium", args: ["--no-sandbox"] },
+    launchOptions: {
+      executablePath: existsSync("/bin/chromium") ? "/bin/chromium" : undefined,
+      args: ["--no-sandbox"],
+    },
   },
 });

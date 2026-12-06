@@ -1,8 +1,7 @@
 // Variant configurator — the public face of the family board.
 //
-// Renders ONLY when the family has a declared option axis (`optionName`) and
-// at least two labelled variants. Every other tile keeps today's plain photo
-// gallery, so this is a per-family gate rather than a catalog-wide flip.
+// Uses the declared option axis when every member has a unique label;
+// otherwise the parent supplies individual inventory names for selection.
 //
 // Selection is a URL search param (`?v=`), so a chosen size is shareable and
 // survives a reload.

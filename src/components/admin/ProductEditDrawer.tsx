@@ -1059,6 +1059,7 @@ export function ProductEditDrawer({
   onSave,
   onClose,
   onOpenMember,
+  onNavigationStateChange,
   onOpenPhotos,
   liveUrl,
   sketch,
@@ -1077,6 +1078,13 @@ export function ProductEditDrawer({
 
   const draft = useDraft(product);
   const [saving, setSaving] = useState(false);
+  const [familyState, setFamilyState] = useState({ dirty: false, busy: false });
+  useEffect(() => {
+    onNavigationStateChange?.({
+      dirty: draft.dirtyCount > 0 || familyState.dirty,
+      busy: saving || familyState.busy,
+    });
+  }, [draft.dirtyCount, familyState.dirty, familyState.busy, saving, onNavigationStateChange]);
   const [savedAt, setSavedAt] = useState(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pendingMember, setPendingMember] = useState<string | null>(null);
@@ -1173,14 +1181,22 @@ export function ProductEditDrawer({
     };
   }, []);
 
+  const familyAllowsTransition = () => {
+    if (familyState.busy) return false;
+    if (familyState.dirty) {
+      toast.error("Save or reset the family changes before leaving this item.");
+      return false;
+    }
+    return true;
+  };
   const requestClose = () => {
-    if (saving) return;
+    if (saving || !familyAllowsTransition()) return;
     setPendingMember(null);
     if (draft.dirtyCount > 0) setConfirmDiscard(true);
     else onClose();
   };
   const requestMember = (id: string) => {
-    if (!onOpenMember || id === product?.id || saving) return;
+    if (!onOpenMember || id === product?.id || saving || !familyAllowsTransition()) return;
     if (draft.dirtyCount > 0) {
       setPendingMember(id);
       setConfirmDiscard(true);
@@ -1193,7 +1209,8 @@ export function ProductEditDrawer({
   requestCloseRef.current = requestClose;
 
   const save = async () => {
-    if (draft.hasErrors || draft.dirtyCount === 0 || saving) return false;
+    if (draft.hasErrors || draft.dirtyCount === 0 || saving || !familyAllowsTransition())
+      return false;
     setSaving(true);
     try {
       await onSave(draft.buildPatch());
@@ -1220,7 +1237,7 @@ export function ProductEditDrawer({
     const meta = FIELD_META[field];
     return !!meta && !meta.neverEditable && (isAdmin || meta.staffEditable);
   };
-  const undoBlocked = draft.dirtyCount > 0;
+  const undoBlocked = draft.dirtyCount > 0 || familyState.dirty || familyState.busy;
   const undoChange = async (c) => {
     if (saving || undoBlocked || !canUndoField(c.field)) return;
     setSaving(true);
@@ -1496,7 +1513,11 @@ export function ProductEditDrawer({
 
         <div className="flex-1 min-h-0">
           <div className="eh-cols">
-            <div className="overflow-y-auto" style={{ padding: "24px 26px 130px" }}>
+            <fieldset
+              disabled={saving}
+              className="overflow-y-auto"
+              style={{ padding: "24px 26px 130px", border: 0, margin: 0, minWidth: 0 }}
+            >
               {groups.map((g) => {
                 if (g.adminOnly && !isAdmin) return null;
                 if (g.id === "photos") {
@@ -1508,6 +1529,7 @@ export function ProductEditDrawer({
                         itemId={product.id as string}
                         revision={`${product.title ?? ""}:${product.updated_at ?? ""}:${(product.images ?? []).join("|")}`}
                         onOpenMember={onOpenMember ? requestMember : undefined}
+                        onStateChange={setFamilyState}
                       />
                       <ImageOrderEditor
                         embedded
@@ -1549,7 +1571,9 @@ export function ProductEditDrawer({
                           (product.title as string) ||
                           "this piece"
                         }
-                        disabled={saving}
+                        disabled={
+                          saving || familyState.busy || familyState.dirty || draft.dirtyCount > 0
+                        }
                         onDelete={onDelete}
                       />
                     )}
@@ -1624,7 +1648,7 @@ export function ProductEditDrawer({
                   </ol>
                 </section>
               )}
-            </div>
+            </fieldset>
 
             <div
               className="eh-preview-col overflow-y-auto"
@@ -1733,7 +1757,13 @@ export function ProductEditDrawer({
                 )}
                 <button
                   onClick={save}
-                  disabled={saving || draft.dirtyCount === 0 || draft.hasErrors}
+                  disabled={
+                    saving ||
+                    familyState.busy ||
+                    familyState.dirty ||
+                    draft.dirtyCount === 0 ||
+                    draft.hasErrors
+                  }
                   style={{
                     ...micro(
                       10,

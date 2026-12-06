@@ -173,12 +173,17 @@ let categoryDisplayOrder: string[] = [];
 /**
  * Append `?v={imagesVersion}` to Supabase storage URLs only. Untouched URLs
  * (eclectichive.com sourceUrls, anything off-platform) pass through unchanged.
- * Idempotent: never double-appends if a `v=` param is already present.
+ * Idempotent: advances an older version without duplicating the parameter.
  */
 function bustUrl(url: string, version: number): string {
   if (!url || !version) return url;
   if (!url.includes("/storage/v1/")) return url;
-  if (/[?&]v=/.test(url)) return url;
+  if (/[?&]v=/.test(url)) {
+    return url.replace(
+      /([?&]v=)([^&#]*)/,
+      (_match, prefix, current) => `${prefix}${Math.max(Number(current) || 0, version)}`,
+    );
+  }
   return `${url}${url.includes("?") ? "&" : "?"}v=${version}`;
 }
 
@@ -325,9 +330,10 @@ export function mergeCollectionCatalog(
           const moved = p.familyId && row?.family_id !== undefined && row.family_id !== p.familyId;
           return !moved && !deleted.has(v.id) && row?.public_ready !== false;
         })
-        .sort((a, b) =>
-          (overlay.get(a.id)?.family_position ?? Number.MAX_SAFE_INTEGER) -
-          (overlay.get(b.id)?.family_position ?? Number.MAX_SAFE_INTEGER),
+        .sort(
+          (a, b) =>
+            (overlay.get(a.id)?.family_position ?? Number.MAX_SAFE_INTEGER) -
+            (overlay.get(b.id)?.family_position ?? Number.MAX_SAFE_INTEGER),
         );
       if (hasFamily) {
         for (const m of members) known.add(m.id);
@@ -387,11 +393,16 @@ export function mergeCollectionCatalog(
         const allowedImage = (url: string) => !suppressedKeys.has(imageKey(url));
         const liveMemberUrls: string[] = [];
         let anyLive = false;
-        for (const id of memberIds) {
-          const row = overlay.get(id);
-          if (!row || !Array.isArray(row.images) || row.images.length === 0) continue;
-          anyLive = true;
-          for (const u of row.images) if (allowedImage(u)) liveMemberUrls.push(u);
+        for (const member of members) {
+          const row = overlay.get(member.id);
+          const urls =
+            Array.isArray(row?.images) && row.images.length > 0
+              ? row.images
+              : member.imageUrl
+                ? [member.imageUrl]
+                : [];
+          if (row?.images?.length) anyLive = true;
+          for (const u of urls) if (allowedImage(u)) liveMemberUrls.push(u);
         }
         if (anyLive) {
           const leadRow = overlay.get(leadId);
@@ -414,9 +425,7 @@ export function mergeCollectionCatalog(
           // photo is still on that row — a removed photo falls back to AUTO
           // rather than rendering a dead URL.
           const pinnedKey = row?.variant_cover_url ? imageKey(row.variant_cover_url) : null;
-          const pinned = pinnedKey
-            ? rowImages.find((u) => imageKey(u) === pinnedKey)
-            : undefined;
+          const pinned = pinnedKey ? rowImages.find((u) => imageKey(u) === pinnedKey) : undefined;
           return {
             ...v,
             title: row?.title ?? v.title,
@@ -428,7 +437,9 @@ export function mergeCollectionCatalog(
                 ? rowImages.find((u) => imageKey(u) === imageKey(v.imageUrl!))
                 : undefined;
               const url = pinned ?? match ?? rowImages[0] ?? v.imageUrl ?? null;
-              return url ? bustUrl(url, row?.images_version ?? p.imagesVersion ?? 0) : null;
+              return url
+                ? bustUrl(url, Math.max(row?.images_version ?? 0, p.imagesVersion ?? 0))
+                : null;
             })(),
             label: row?.variant_label !== undefined ? row.variant_label : (v.label ?? null),
             pinned: !!pinned,
@@ -443,8 +454,7 @@ export function mergeCollectionCatalog(
       // Promote that exact original after merging so neither a detail shot nor
       // a single-chair variant can replace the joint family cover.
       if (p.slug === "luna-arcing-dining-chairs") {
-        const isJointCover = (url: string) =>
-          /(?:^|\/)LUNA(?:%20|\+|\s)0\.png(?:\?|$)/i.test(url);
+        const isJointCover = (url: string) => /(?:^|\/)LUNA(?:%20|\+|\s)0\.png(?:\?|$)/i.test(url);
         const jointCover =
           baseImages.find((img) => isJointCover(img.url)) ??
           (overlay.get(p.id)?.images ?? []).find(isJointCover);
@@ -474,16 +484,37 @@ export function mergeCollectionCatalog(
       // Live edit time beats bake time. Frozen busters were how a re-uploaded
       // photo at the same URL kept serving the old bytes.
       const v = Math.max(live?.images_version ?? 0, p.imagesVersion ?? 0);
-      const indexedImages = baseImages.map((img, index) => ({ ...img, position: index, isHero: index === 0 }));
-      const images = v ? bustImages(indexedImages, v) : indexedImages;
+      const indexedImages = baseImages.map((img, index) => ({
+        ...img,
+        position: index,
+        isHero: index === 0,
+      }));
+      const memberVersions = new Map<string, number>();
+      for (const member of members) {
+        const row = overlay.get(member.id);
+        for (const url of [member.imageUrl, ...(row?.images ?? [])]) {
+          if (!url) continue;
+          const key = imageKey(url);
+          memberVersions.set(
+            key,
+            Math.max(memberVersions.get(key) ?? 0, row?.images_version ?? 0, p.imagesVersion ?? 0),
+          );
+        }
+      }
+      const images = indexedImages.map((img) => ({
+        ...img,
+        url: bustUrl(img.url, memberVersions.get(imageKey(img.url)) ?? v),
+      }));
       return {
         ...p,
         id: leadId,
         editorialOrder: eo,
-        cardBackgroundUrl: live?.card_background_url ?? (leadId === p.id ? p.cardBackgroundUrl : null) ?? null,
+        cardBackgroundUrl:
+          live?.card_background_url ?? (leadId === p.id ? p.cardBackgroundUrl : null) ?? null,
         coverFocalX: live?.cover_focal_x ?? (leadId === p.id ? p.coverFocalX : null) ?? null,
         coverFocalY: live?.cover_focal_y ?? (leadId === p.id ? p.coverFocalY : null) ?? null,
-        coverFramedUrl: live?.cover_framed_url ?? (leadId === p.id ? p.coverFramedUrl : null) ?? null,
+        coverFramedUrl:
+          live?.cover_framed_url ?? (leadId === p.id ? p.coverFramedUrl : null) ?? null,
         collectionSlug: live?.collection_slug ?? p.collectionSlug ?? null,
         declaredCategory: live?.category_slug ?? p.declaredCategory ?? null,
         // TEXT FIELDS — these used to be applied only to products that were
@@ -492,12 +523,16 @@ export function mergeCollectionCatalog(
         // site until someone re-ran scripts/bake-catalog.mjs. That is the
         // "I saved it and the site didn't change" report. Overlay wins when
         // the row has a value; baked stays the fallback.
-        title: hasFamily ? (familyTitle?.trim() || p.title) : (live?.title ?? p.title),
+        title: hasFamily ? familyTitle?.trim() || p.title : (live?.title ?? p.title),
         description: live?.description ?? p.description ?? null,
-        dimensions: live?.dimensions_raw !== undefined
-          ? live.dimensions_raw
-          : (effectiveLead?.dimensions ?? p.dimensions ?? null),
-        stockedQuantity: stockText(live, effectiveLead?.stockedQuantity ?? p.stockedQuantity ?? null),
+        dimensions:
+          hasFamily && live?.dimensions_raw !== undefined
+            ? live.dimensions_raw
+            : (live?.dimensions_raw ?? effectiveLead?.dimensions ?? p.dimensions ?? null),
+        stockedQuantity: stockText(
+          live,
+          effectiveLead?.stockedQuantity ?? p.stockedQuantity ?? null,
+        ),
         // Hiding a piece has to reach the public site too; the baked filter
         // runs before this merge, so without an override an unpublish only
         // took effect at the next bake. Filtered immediately below.
@@ -545,8 +580,7 @@ export function mergeCollectionCatalog(
       sourceUrl: "",
       slug: live.slug ?? rmsId,
       categorySlug: live.category,
-      displayCategory:
-        base.facets.find((f) => f.slug === live.category)?.display ?? live.category,
+      displayCategory: base.facets.find((f) => f.slug === live.category)?.display ?? live.category,
       title: live.title,
       description: live.description ?? null,
       dimensions: live.dimensions_raw ?? null,
@@ -710,9 +744,14 @@ async function fetchLiveOverlay(): Promise<{
     // Family axes (85 rows). product_families is public-readable for exactly
     // this: option_name is display metadata, and without it the fallback path
     // would leave every configurator dark until the next Publish.
-    const famAxis = new Map<string, { title: string; option_name: string | null; lead_rms_id: string | null }>();
+    const famAxis = new Map<
+      string,
+      { title: string; option_name: string | null; lead_rms_id: string | null }
+    >();
     try {
-      const { data: fams } = await supabase.from("product_families").select("id, title, option_name, lead_rms_id");
+      const { data: fams } = await supabase
+        .from("product_families")
+        .select("id, title, option_name, lead_rms_id");
       for (const f of fams ?? []) {
         famAxis.set(f.id, f);
       }
@@ -724,13 +763,18 @@ async function fetchLiveOverlay(): Promise<{
       const { data, error } = await supabase
         .from("inventory_items")
         .select(
-          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, updated_at",
+          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, status, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, updated_at",
         )
         .range(from, from + PAGE - 1);
       if (error) throw error;
       if (!data || data.length === 0) break;
       for (const row of data as Array<
-        { rms_id: string; family_id?: string | null; updated_at?: string | null } & LiveOverlayRow
+        {
+          rms_id: string;
+          family_id?: string | null;
+          updated_at?: string | null;
+          status?: string | null;
+        } & LiveOverlayRow
       >) {
         if (row.rms_id) {
           map.set(row.rms_id, {
@@ -746,7 +790,7 @@ async function fetchLiveOverlay(): Promise<{
             dimensions_raw: row.dimensions_raw,
             quantity: row.quantity ?? null,
             quantity_label: row.quantity_label,
-            public_ready: row.public_ready,
+            public_ready: row.status === "draft" ? false : row.public_ready,
             subcategory_slug: row.subcategory_slug ?? null,
             cover_framed_url: row.cover_framed_url ?? null,
             collection_slug: row.collection_slug ?? null,
@@ -755,7 +799,9 @@ async function fetchLiveOverlay(): Promise<{
             variant_label: row.variant_label ?? null,
             family_id: row.family_id ?? null,
             family_position: row.family_position ?? null,
-            family_lead_rms_id: row.family_id ? (famAxis.get(row.family_id)?.lead_rms_id ?? null) : null,
+            family_lead_rms_id: row.family_id
+              ? (famAxis.get(row.family_id)?.lead_rms_id ?? null)
+              : null,
             family_title: row.family_id ? (famAxis.get(row.family_id)?.title ?? null) : null,
             family_option_name: row.family_id ? famAxis.get(row.family_id)?.option_name : null,
             images_version: row.updated_at

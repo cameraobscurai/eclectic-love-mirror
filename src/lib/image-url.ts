@@ -6,9 +6,8 @@
  * than a grid tile or thumbnail can ever display. Calling withCdnWidth(url, 750)
  * mutates the `format` query param so the CDN serves a right-sized variant.
  *
- * Only Squarespace CDN URLs with an existing `format=NNNw` param are touched.
- * Anything else (future Supabase storage URLs, direct uploads, broken inputs)
- * passes through untouched.
+ * Squarespace and public Storage images are resized; other hosts and broken
+ * inputs pass through untouched.
  */
 export function withCdnWidth(url: string | null | undefined, width: number): string {
   if (!url) return "";
@@ -16,21 +15,25 @@ export function withCdnWidth(url: string | null | undefined, width: number): str
     const u = new URL(url);
     // Squarespace CDN: ?format=NNNw
     if (u.hostname.includes("squarespace-cdn.com")) {
-      if (!u.searchParams.has("format")) return url;
       u.searchParams.set("format", `${Math.round(width)}w`);
       return u.toString();
     }
     // Supabase Storage: rewrite /object/public/ → /render/image/public/?width=
     // so multi-MB owner-uploaded PNGs (e.g. category covers) get served as
     // right-sized WebP instead of forcing the browser to decode the original.
-    if (u.hostname.endsWith(".supabase.co") && u.pathname.includes("/storage/v1/object/public/")) {
+    if (
+      u.hostname.endsWith(".supabase.co") &&
+      /\/storage\/v1\/(object\/public|render\/image\/public)\//.test(u.pathname)
+    ) {
       u.pathname = u.pathname.replace(
         "/storage/v1/object/public/",
         "/storage/v1/render/image/public/",
       );
       u.searchParams.set("width", String(Math.round(width)));
       u.searchParams.set("resize", "contain");
-      u.searchParams.set("quality", "80");
+      if (!u.searchParams.has("quality")) u.searchParams.set("quality", "80");
+      // Let the render endpoint negotiate WebP, rather than forcing the original.
+      if (u.searchParams.get("format") === "origin") u.searchParams.delete("format");
       return u.toString();
     }
     return url;
@@ -47,7 +50,9 @@ export function withCdnWidth(url: string | null | undefined, width: number): str
 export function buildCdnSrcSet(url: string | null | undefined, widths: number[]): string {
   if (!url) return "";
   const isSqs = url.includes("squarespace-cdn.com");
-  const isSupabase = url.includes(".supabase.co/storage/v1/object/public/");
+  const isSupabase = /\.supabase\.co\/storage\/v1\/(object\/public|render\/image\/public)\//.test(
+    url,
+  );
   if (!isSqs && !isSupabase) return "";
   return widths.map((w) => `${withCdnWidth(url, w)} ${w}w`).join(", ");
 }

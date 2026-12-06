@@ -25,6 +25,7 @@ export function PublishBar() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(isPublishPending());
   const [count, setCount] = useState<number | null>(null);
+  const [statusKnown, setStatusKnown] = useState(false);
 
   useEffect(() => subscribePublishPending(setPending), []);
 
@@ -35,8 +36,10 @@ export function PublishBar() {
     try {
       const s = await getPublishStatus();
       setCount(s.pending);
+      setStatusKnown(true);
       setPending(s.pending > 0 || isPublishPending());
     } catch {
+      setStatusKnown(false);
       /* status is advisory — never block the button on it */
     }
   }, []);
@@ -78,7 +81,9 @@ export function PublishBar() {
       title={
         pending
           ? `${count && count > 0 ? `${count} saved change${count === 1 ? "" : "s"}` : "Saved edits"} are not on the live site yet — click to publish`
-          : "The live site matches the admin. Click to re-publish anyway."
+          : statusKnown
+            ? "The live site matches the admin. Click to re-publish anyway."
+            : "Could not confirm publication status. You can still publish saved changes."
       }
       className={`relative inline-flex items-center gap-1.5 border px-2.5 py-1 text-[10px] uppercase tracking-[0.22em] disabled:opacity-50 disabled:cursor-not-allowed ${
         pending

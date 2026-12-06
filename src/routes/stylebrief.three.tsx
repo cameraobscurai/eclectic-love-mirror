@@ -33,8 +33,21 @@ const MODELS: ModelEntry[] = [
 
 export const Route = createFileRoute("/stylebrief/three")({
   head: () => ({
-    meta: [{ title: "3D · Studio" }, { name: "robots", content: "noindex, nofollow" }],
+    meta: [
+      { title: "3D · Studio — Eclectic Hive" },
+      { name: "description", content: "Explore furniture models from the Eclectic Hive Studio." },
+      { property: "og:title", content: "3D · Studio — Eclectic Hive" },
+      {
+        property: "og:description",
+        content: "Explore furniture models from the Eclectic Hive Studio.",
+      },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/stylebrief/three" },
+      { name: "twitter:card", content: "summary_large_image" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
     links: [
+      { rel: "canonical", href: "https://eclectichive.com/stylebrief/three" },
       // Preload the first model only. Others prefetch on hover/focus.
       {
         rel: "preload",
@@ -49,11 +62,6 @@ export const Route = createFileRoute("/stylebrief/three")({
 });
 
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
-
-// Kick the viewer module off the moment this route's JS evaluates
-// (parallel with the GLB preload), not after the component mounts.
-const viewerReady: Promise<unknown> =
-  typeof window === "undefined" ? Promise.resolve() : import("@google/model-viewer");
 
 // Track prefetched URLs so we don't fire the same fetch twice.
 const prefetched = new Set<string>();
@@ -72,7 +80,7 @@ function ThreePage() {
 
   useEffect(() => {
     let mounted = true;
-    viewerReady.then(() => {
+    import("@google/model-viewer").then(() => {
       if (mounted) setReady(true);
     });
     return () => {

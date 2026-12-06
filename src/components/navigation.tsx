@@ -365,8 +365,8 @@ export function Navigation() {
       </header>
 
       <div
-        role="dialog"
-        aria-modal="true"
+        role={isOpen ? "dialog" : undefined}
+        aria-modal={isOpen ? true : undefined}
         aria-label="Navigation menu"
         aria-hidden={!isOpen}
         // `inert` while closed: without it the hidden menu's links stay in the

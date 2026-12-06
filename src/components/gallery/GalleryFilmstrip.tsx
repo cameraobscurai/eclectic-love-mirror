@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { GalleryProject } from "@/content/gallery-projects";
 import { GalleryProjectCard } from "./GalleryProjectCard";
+import { useReducedMotion } from "framer-motion";
 
 interface GalleryFilmstripProps {
   projects: GalleryProject[];
@@ -10,6 +11,7 @@ interface GalleryFilmstripProps {
 }
 
 export function GalleryFilmstrip({ projects, onOpen, onActiveChange }: GalleryFilmstripProps) {
+  const reduced = useReducedMotion();
   const scrollerRef = useRef<HTMLUListElement | null>(null);
   const itemRefs = useRef<Array<HTMLLIElement | null>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -56,29 +58,32 @@ export function GalleryFilmstrip({ projects, onOpen, onActiveChange }: GalleryFi
   const total = projects.length;
   const padded = (n: number) => String(n).padStart(2, "0");
 
-  const scrollToIndex = useCallback((i: number) => {
-    const clamped = Math.max(0, Math.min(i, itemRefs.current.length - 1));
-    const el = itemRefs.current[clamped];
-    const scroller = scrollerRef.current;
-    if (!el || !scroller) return;
-    // Center the target card. We allow negative targets to clamp at 0 only when
-    // the natural max would otherwise overshoot; otherwise just trust the math.
-    const center = el.offsetLeft - scroller.clientWidth / 2 + el.clientWidth / 2;
-    const max = scroller.scrollWidth - scroller.clientWidth;
-    const target = Math.max(0, Math.min(max, center));
-    // If the math is a no-op (item already centered to within a few px), nudge
-    // by one card so the click is never silent.
-    if (Math.abs(target - scroller.scrollLeft) < 8) {
-      const step = el.clientWidth + 40; // gap-10 ≈ 40px
-      const dir = i >= clamped ? 1 : -1;
-      scroller.scrollTo({
-        left: Math.max(0, Math.min(max, scroller.scrollLeft + dir * step)),
-        behavior: "smooth",
-      });
-      return;
-    }
-    scroller.scrollTo({ left: target, behavior: "smooth" });
-  }, []);
+  const scrollToIndex = useCallback(
+    (i: number) => {
+      const clamped = Math.max(0, Math.min(i, itemRefs.current.length - 1));
+      const el = itemRefs.current[clamped];
+      const scroller = scrollerRef.current;
+      if (!el || !scroller) return;
+      // Center the target card. We allow negative targets to clamp at 0 only when
+      // the natural max would otherwise overshoot; otherwise just trust the math.
+      const center = el.offsetLeft - scroller.clientWidth / 2 + el.clientWidth / 2;
+      const max = scroller.scrollWidth - scroller.clientWidth;
+      const target = Math.max(0, Math.min(max, center));
+      // If the math is a no-op (item already centered to within a few px), nudge
+      // by one card so the click is never silent.
+      if (Math.abs(target - scroller.scrollLeft) < 8) {
+        const step = el.clientWidth + 40; // gap-10 ≈ 40px
+        const dir = i >= clamped ? 1 : -1;
+        scroller.scrollTo({
+          left: Math.max(0, Math.min(max, scroller.scrollLeft + dir * step)),
+          behavior: reduced ? "instant" : "smooth",
+        });
+        return;
+      }
+      scroller.scrollTo({ left: target, behavior: reduced ? "instant" : "smooth" });
+    },
+    [reduced],
+  );
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
     if (e.key === "ArrowRight") {
@@ -101,7 +106,7 @@ export function GalleryFilmstrip({ projects, onOpen, onActiveChange }: GalleryFi
           ref={scrollerRef}
           tabIndex={0}
           onKeyDown={onKeyDown}
-          className="flex gap-5 lg:gap-10 overflow-x-auto snap-x snap-mandatory scroll-smooth px-6 lg:px-12 pb-4 scrollbar-slim focus:outline-none"
+          className="flex gap-5 lg:gap-10 overflow-x-auto snap-x snap-mandatory scroll-smooth motion-reduce:scroll-auto px-6 lg:px-12 pb-4 scrollbar-slim focus:outline-none focus-visible:ring-1 focus-visible:ring-cream"
         >
           {projects.map((p, i) => (
             <GalleryProjectCard

@@ -503,22 +503,25 @@ function CategoryGrid({
     },
     [editNavigate],
   );
-  const openEditor = useCallback(async (item: Item) => {
-    setErr(null);
-    try {
-      const { data, error } = await supabase
-        .from("inventory_items")
-        .select("id")
-        .eq("rms_id", item.rms_id)
-        .maybeSingle();
-      if (error) throw error;
-      if (!data?.id) throw new Error(`No inventory row for RMS ${item.rms_id}`);
-      // A rolled-up tile is not an inventory row: fetch the actual record.
-      setEditId(data.id);
-    } catch (e) {
-      setErr((e as Error).message);
-    }
-  }, [setEditId]);
+  const openEditor = useCallback(
+    async (item: Item) => {
+      setErr(null);
+      try {
+        const { data, error } = await supabase
+          .from("inventory_items")
+          .select("id")
+          .eq("rms_id", item.rms_id)
+          .maybeSingle();
+        if (error) throw error;
+        if (!data?.id) throw new Error(`No inventory row for RMS ${item.rms_id}`);
+        // A rolled-up tile is not an inventory row: fetch the actual record.
+        setEditId(data.id);
+      } catch (e) {
+        setErr((e as Error).message);
+      }
+    },
+    [setEditId],
+  );
 
   const [saveState, setSaveState] = useState<"idle" | "pending" | "syncing" | "synced" | "error">(
     "idle",

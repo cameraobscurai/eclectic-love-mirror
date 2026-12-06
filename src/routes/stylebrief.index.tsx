@@ -9,8 +9,8 @@ import { Loader2, ImagePlus, Sparkles, X, ArrowRight, Download } from "lucide-re
 
 import { analyzeMoodboard, type AnalysisResult } from "@/lib/color-engine";
 import { useInquiry } from "@/hooks/use-inquiry";
-import { getCollectionCatalog, type CollectionProduct } from "@/lib/phase3-catalog";
 import { indexInquiryProducts } from "@/lib/catalog-selection";
+import { getCollectionCatalog, type CollectionProduct } from "@/lib/phase3-catalog";
 import { signPublicInspoUpload, submitStyleBrief } from "@/lib/style-brief.functions";
 import { CollectionPicker } from "@/components/studio/CollectionPicker";
 import { downloadDeckPDF } from "@/lib/board-export";
@@ -26,6 +26,17 @@ export const Route = createFileRoute("/stylebrief/")({
       },
       { property: "og:title", content: "Studio — Eclectic Hive" },
       { property: "og:description", content: "Build your style brief in minutes." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/stylebrief" },
+      { name: "twitter:card", content: "summary_large_image" },
+      {
+        property: "og:image",
+        content: "https://eclectichive.com/media/stylebrief/howto-poster.jpg",
+      },
+      {
+        name: "twitter:image",
+        content: "https://eclectichive.com/media/stylebrief/howto-poster.jpg",
+      },
     ],
     links: [
       { rel: "canonical", href: "https://eclectichive.com/stylebrief" },

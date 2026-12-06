@@ -118,25 +118,40 @@ function scoreRow(row) {
  * Never identify tiles by their copy again.
  */
 const TILE_IMG_SELECTOR = ".product-tile-media img";
+const TILE_SELECTOR = ".collection-product-grid > li";
 
 async function measureSlice(page, slice) {
   const url = `${BASE}/collection?group=${slice.group}&subcategory=${slice.subcategory}`;
   await page.goto(url, { waitUntil: "networkidle" });
   await page.waitForSelector(TILE_IMG_SELECTOR, { timeout: 30000 });
 
-  // Lazy tiles only measure correctly once they've been in the viewport.
-  for (let i = 0; i < 14; i++) {
-    await page.mouse.wheel(0, 1400);
-    await page.waitForTimeout(300);
+  // Visit every actual tile, rather than jumping a fixed distance and hoping
+  // IntersectionObserver saw it. Force offscreen layout for the audit only:
+  // content-visibility:auto can otherwise return zero-size image rectangles.
+  await page.addStyleTag({
+    content: `${TILE_SELECTOR} { content-visibility: visible !important; }`,
+  });
+  const tileNodes = page.locator(TILE_SELECTOR);
+  for (let i = 0; i < (await tileNodes.count()); i++) {
+    await tileNodes.nth(i).scrollIntoViewIfNeeded();
+    await tileNodes.nth(i).locator(TILE_IMG_SELECTOR).waitFor({ timeout: 15_000 });
   }
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(1200);
+  const expectedTiles = await tileNodes.count();
 
   // Decode every tile image before measuring; a lazy image that has not
   // decoded reports naturalWidth 0 and would land in `broken`.
   await page.evaluate(async (sel) => {
     const imgs = [...document.querySelectorAll(sel)];
-    await Promise.all(imgs.map((i) => (i.decode ? i.decode().catch(() => {}) : null)));
+    await Promise.all(
+      imgs.map(async (img) => {
+        img.loading = "eager";
+        await Promise.race([
+          img.decode().catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 15_000)),
+        ]);
+      }),
+    );
   }, TILE_IMG_SELECTOR);
   await page.waitForTimeout(600);
 
@@ -146,10 +161,7 @@ async function measureSlice(page, slice) {
   // find the non-background bbox in the natural image, map it through
   // object-contain into the element's content box, then into page space.
   const tiles = await page.evaluate(async (sel) => {
-    const imgs = [...document.querySelectorAll(sel)].filter((img) => {
-      const r = img.getBoundingClientRect();
-      return r.width >= 60 && r.height >= 60;
-    });
+    const imgs = [...document.querySelectorAll(sel)];
 
     // The rendered <img> has no crossorigin attribute, so drawing it taints the
     // canvas. Re-fetch each source through an anonymous-CORS Image — the same
@@ -164,6 +176,7 @@ async function measureSlice(page, slice) {
         im.onload = () => resolve(im);
         im.onerror = () => resolve(null);
         im.src = src;
+        setTimeout(() => resolve(null), 15_000);
       });
       probeCache.set(src, p);
       return p;
@@ -208,17 +221,22 @@ async function measureSlice(page, slice) {
     };
 
     const out = [];
+    await Promise.all(imgs.map((img) => probe(img.currentSrc || img.src)));
     for (const img of imgs) {
       const r = img.getBoundingClientRect();
       const title = (img.alt || "").trim();
       if (img.naturalWidth === 0) {
-        out.push({ title, broken: true });
+        out.push({ title, src: img.currentSrc || img.src, broken: true });
+        continue;
+      }
+      if (r.width < 60 || r.height < 60) {
+        out.push({ title, src: img.currentSrc || img.src, unmeasurable: true });
         continue;
       }
       const im = await probe(img.currentSrc || img.src);
       const box = im ? silhouette(im) : null;
       if (!box) {
-        out.push({ title, unmeasurable: true });
+        out.push({ title, src: img.currentSrc || img.src, unmeasurable: true });
         continue;
       }
       // object-contain: the drawn content is centred inside the element box.
@@ -242,16 +260,15 @@ async function measureSlice(page, slice) {
 
   const measured = tiles.filter((t) => !t.broken && !t.unmeasurable);
 
-  // Trust gate. A slice that finds no tiles, or measures fewer than 60% of the
-  // tiles it found, is reporting on nothing — that is a harness failure and it
-  // throws instead of returning a number the eye would read as a pass.
+  // Every rendered tile must participate. Dropping even one missing image
+  // changes row membership and can turn a genuine regression into a pass.
   if (tiles.length === 0) {
     throw new Error(`no product tiles matched ${TILE_IMG_SELECTOR} at ${url}`);
   }
-  if (measured.length < 2 || measured.length / tiles.length < 0.6) {
+  if (measured.length < 2 || measured.length !== expectedTiles) {
     throw new Error(
-      `only ${measured.length}/${tiles.length} tiles measurable at ${url} ` +
-        `(broken ${tiles.filter((t) => t.broken).length}, unmeasurable ${tiles.filter((t) => t.unmeasurable).length})`,
+      `only ${measured.length}/${expectedTiles} tiles measurable at ${url}; ` +
+        `missing images: ${JSON.stringify(tiles.filter((t) => t.broken || t.unmeasurable))}`,
     );
   }
 
@@ -323,6 +340,7 @@ async function main() {
   }
 
   const payload = { generatedAt: new Date().toISOString(), thresholds: THRESHOLDS, results };
+  if (args.report) fs.writeFileSync(args.report, JSON.stringify(payload, null, 2));
   if (WRITE_BASELINE) {
     fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2));
     console.log(`\nbaseline written: ${BASELINE_PATH}`);

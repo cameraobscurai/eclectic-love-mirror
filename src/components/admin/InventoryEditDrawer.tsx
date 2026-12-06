@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
+import { useBlocker } from "@tanstack/react-router";
 
 import { ProductEditDrawer } from "@/components/admin/ProductEditDrawer";
 import { ImageOrderEditor } from "@/components/admin/ImageOrderEditor";
@@ -73,14 +74,35 @@ export function InventoryEditDrawer({
   const [audit, setAudit] = useState<any[]>([]);
   const [role, setRole] = useState<"admin" | "staff">("staff");
   const [photoEditor, setPhotoEditor] = useState(false);
+  const [navigationState, setNavigationState] = useState({ dirty: false, busy: false });
+  const allowedNavigation = useRef(false);
+  const loadVersion = useRef(0);
+  useBlocker({
+    shouldBlockFn: () => {
+      if (allowedNavigation.current) return false;
+      if (navigationState.busy) return true;
+      return (
+        navigationState.dirty && !window.confirm("Discard unsaved changes and leave this item?")
+      );
+    },
+    enableBeforeUnload: () => navigationState.dirty || navigationState.busy,
+  });
 
   const refetch = () => {
+    const version = ++loadVersion.current;
     setLoadError(null);
     get({ data: { id } })
-      .then((r) => setRow(r as ProductRow))
-      .catch((e) => setLoadError(e instanceof Error ? e.message : "Could not load this product."));
+      .then((r) => {
+        if (version === loadVersion.current) setRow(r as ProductRow);
+      })
+      .catch((e) => {
+        if (version === loadVersion.current)
+          setLoadError(e instanceof Error ? e.message : "Could not load this product.");
+      });
     auditFn({ data: { entityId: id, limit: 20 } })
-      .then((r) => setAudit(r as unknown[]))
+      .then((r) => {
+        if (version === loadVersion.current) setAudit(r as unknown[]);
+      })
       .catch(() => {});
   };
 
@@ -91,6 +113,9 @@ export function InventoryEditDrawer({
     roleFn()
       .then((r) => setRole(r.role === "admin" ? "admin" : "staff"))
       .catch(() => {});
+    return () => {
+      loadVersion.current++;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -128,6 +153,7 @@ export function InventoryEditDrawer({
     <>
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       <ProductEditDrawer
+        key={id}
         product={row as any}
         focus={focus}
         taxonomy={tree ?? { collections: [], categories: [] }}
@@ -136,8 +162,19 @@ export function InventoryEditDrawer({
         categoryPriceStats={{}}
         liveUrl={liveUrl}
         sketch={null}
-        onClose={onClose}
-        onOpenMember={onOpenMember}
+        onClose={() => {
+          allowedNavigation.current = true;
+          onClose();
+        }}
+        onOpenMember={
+          onOpenMember
+            ? (memberId: string) => {
+                allowedNavigation.current = true;
+                onOpenMember(memberId);
+              }
+            : undefined
+        }
+        onNavigationStateChange={setNavigationState}
         onOpenPhotos={() => setPhotoEditor(true)}
         onDelete={async () => {
           try {
@@ -164,6 +201,8 @@ export function InventoryEditDrawer({
           onSaved();
         }}
         onSave={async (patch: Record<string, unknown>) => {
+          // An older load must not overwrite this successful write.
+          loadVersion.current++;
           // Taxonomy is NOT a plain column write. The pair is revalidated
           // against the reference tables and stamps taxonomy_review — that's
           // assignTaxonomy's job, so split it out of the ordinary patch.
@@ -174,10 +213,17 @@ export function InventoryEditDrawer({
           if ("collection_slug" in patch || "category_slug" in patch) {
             const collection = collection_slug ?? row.collection_slug;
             const category = category_slug ?? row.category_slug;
-            if (typeof collection !== "string" || !collection || typeof category !== "string" || !category) {
+            if (
+              typeof collection !== "string" ||
+              !collection ||
+              typeof category !== "string" ||
+              !category
+            ) {
               throw new Error("Choose both a collection and a category before saving.");
             }
-            await assign({ data: { ids: [id], collection_slug: collection, category_slug: category } });
+            await assign({
+              data: { ids: [id], collection_slug: collection, category_slug: category },
+            });
           }
           if (Object.keys(rest).length > 0) {
             await upd({ data: { id, patch: rest } });

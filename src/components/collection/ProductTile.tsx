@@ -24,7 +24,7 @@ interface ProductTileProps {
 
 const EAGER_RENDER_COUNT = 18;
 const EAGER_LOAD_COUNT = 12;
-const HIGH_FETCH_COUNT = 4;
+const HIGH_FETCH_COUNT = 1;
 
 let quickViewWarmed = false;
 const preloadQuickView = () => {

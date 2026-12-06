@@ -9,8 +9,15 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       { title: "Reset password · Eclectic Hive" },
+      { name: "description", content: "Reset your Eclectic Hive account password." },
+      { property: "og:title", content: "Reset password · Eclectic Hive" },
+      { property: "og:description", content: "Reset your Eclectic Hive account password." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://eclectichive.com/reset-password" },
+      { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex, nofollow" },
     ],
+    links: [{ rel: "canonical", href: "https://eclectichive.com/reset-password" }],
   }),
   component: ResetPasswordPage,
 });

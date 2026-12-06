@@ -4,7 +4,7 @@ import {
   ErrorComponent,
   stripSearchParams,
 } from "@tanstack/react-router";
-import { zodValidator, fallback } from "@tanstack/zod-adapter";
+import { fallback } from "@tanstack/zod-adapter";
 import { z } from "zod";
 import type React from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -139,15 +139,15 @@ export const Route = createFileRoute("/collection")({
           "600+ pieces of curated event furniture, lighting, and tableware available for rental in Denver and beyond.",
       },
       { property: "og:url", content: "https://eclectichive.com/collection" },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary_large_image" },
       {
         property: "og:image",
-        content:
-          "https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/squarespace-mirror/inventory/3146/f0aaf4ee6c705ee2.png",
+        content: `https://eclectichive.com${hiveSignatureHeroSquare.img.src}`,
       },
       {
         name: "twitter:image",
-        content:
-          "https://wdyfavzfquegrxklcpmq.supabase.co/storage/v1/object/public/squarespace-mirror/inventory/3146/f0aaf4ee6c705ee2.png",
+        content: `https://eclectichive.com${hiveSignatureHeroSquare.img.src}`,
       },
     ],
     // Note: previously we preloaded CATEGORY_COVERS here. That preload now
@@ -174,7 +174,7 @@ export const Route = createFileRoute("/collection")({
       { ...heroPreloadLink(hiveSignatureHeroMobile, "100vw"), media: "(max-width: 1023px)" },
     ],
   }),
-  validateSearch: zodValidator(searchSchema),
+  validateSearch: searchSchema,
   // Keep the archive canonical directly reachable while preserving active filters.
   search: { middlewares: [stripSearchParams(searchSchema.parse({}))] },
   // Loader returns the baked catalog only (zero network). The Supabase
@@ -802,6 +802,8 @@ function CollectionPage() {
 
   return (
     <main
+      id="main-content"
+      tabIndex={-1}
       data-collection-main
       data-collection-overview={showOverview ? "" : undefined}
       className={

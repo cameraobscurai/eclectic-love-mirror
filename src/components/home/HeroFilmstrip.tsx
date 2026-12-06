@@ -164,7 +164,8 @@ export function HeroFilmstrip({ clips = HERO_CLIPS, className }: HeroFilmstripPr
               clip={clip}
               reduced={!!reduced}
               isHover={hoverId === clip.id}
-              priority={i <= 3}
+              priority={i === 1}
+              minViewportWidth={isOuter ? 1024 : 768}
               onHoverChange={setHoverId}
               onOpen={(rect) => handleOpen(clip.id, rect)}
               onManualPlay={handleManualPlay}
@@ -233,7 +234,9 @@ function MobilePosterTile({
         aria-label={`Play ${clip.label ?? clip.season} with sound`}
         className="relative block w-full overflow-hidden bg-[#f1f1f1] aspect-[3/4] focus:outline-none"
       >
-        {clip.poster && <PosterPicture clip={clip} loading="lazy" className="absolute inset-0" />}
+        {clip.poster && (
+          <PosterPicture clip={clip} loading="lazy" sizes="20vw" className="absolute inset-0" />
+        )}
       </button>
       <figcaption
         className="mt-1.5 px-1 flex items-baseline gap-1 font-brand text-charcoal"
@@ -263,6 +266,7 @@ interface FrameProps {
   className?: string;
   /** Whether this frame is part of the always-visible viewport (eager poster). */
   priority?: boolean;
+  minViewportWidth: number;
   onHoverChange: (id: string | null) => void;
   onOpen: (rect: DOMRect) => void;
   onManualPlay: (id: string) => void;
@@ -277,6 +281,7 @@ function FilmstripFrame({
   isHover,
   className,
   priority = false,
+  minViewportWidth,
   onHoverChange,
   onOpen,
   onManualPlay,
@@ -291,8 +296,12 @@ function FilmstripFrame({
   // hydration diffs from ever forming.
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
-    setMounted(true);
-  }, []);
+    const mq = window.matchMedia(`(min-width: ${minViewportWidth}px)`);
+    const update = () => setMounted(mq.matches);
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, [minViewportWidth]);
   // Treat reduced-motion as false during SSR/first paint so client and server
   // render identical markup; flip to the real value after mount.
   const rm = mounted && reduced;
@@ -337,6 +346,7 @@ function FilmstripFrame({
               clip={clip}
               loading={priority ? "eager" : "lazy"}
               fetchPriority={priority ? "high" : "auto"}
+              sizes="(min-width: 1024px) 20vw, 33vw"
               className="absolute inset-0"
             />
           )}
@@ -344,7 +354,7 @@ function FilmstripFrame({
           {hasVideo && mounted ? (
             <video
               ref={registerRef}
-              poster={clip.poster}
+              poster={clip.posterAvif ?? clip.posterWebp ?? clip.poster}
               muted
               loop={!rm}
               autoPlay={!rm}
@@ -599,7 +609,7 @@ function Lightbox({ clip, originRect, onClose }: LightboxProps) {
           >
             <video
               ref={videoRef}
-              poster={clip.poster}
+              poster={clip.posterAvif ?? clip.posterWebp ?? clip.poster}
               loop
               playsInline
               preload="auto"

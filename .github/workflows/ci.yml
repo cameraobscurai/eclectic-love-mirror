@@ -82,6 +82,7 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Start dev server
+        id: preview
         run: |
           bun run dev > /tmp/dev-server.log 2>&1 &
           for i in $(seq 1 90); do
@@ -99,6 +100,7 @@ jobs:
       # Includes layout-visual.spec.ts — QuickView + PDP screenshot
       # regression. Re-baseline intentionally with `bun run visual:baseline`.
       - name: Console + network health + visual regression
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
         run: bunx playwright test
 
       - name: Upload visual diffs
