@@ -133,7 +133,9 @@ async function measureSlice(page, slice) {
   });
   const tileNodes = page.locator(TILE_SELECTOR);
   for (let i = 0; i < (await tileNodes.count()); i++) {
-    await tileNodes.nth(i).scrollIntoViewIfNeeded();
+    await tileNodes.nth(i).evaluate((tile) => {
+      tile.scrollIntoView({ behavior: "instant", block: "center" });
+    });
     await tileNodes.nth(i).locator(TILE_IMG_SELECTOR).waitFor({ timeout: 15_000 });
   }
   await page.evaluate(() => window.scrollTo(0, 0));
