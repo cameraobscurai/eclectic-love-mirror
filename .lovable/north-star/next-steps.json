@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "run_id": "01a27603-df12-73d2-bd3f-39a2642d4b5d",
+  "refreshed_at": "2026-12-14T19:29:23.831517899Z",
+  "nudged_at": "2026-12-14T19:13:33.011Z",
+  "period": "December 7 – December 14, 2026",
+  "window": {
+    "from": "2026-12-07",
+    "to": "2026-12-14",
+    "visits": 668
+  },
+  "reports": [],
+  "steps": [
+    {
+      "id": "review-inquiry-in-quick-view",
+      "lane": "drop-off",
+      "title": "Let visitors go to the inquiry form from a piece's quick view",
+      "status": "open",
+      "why": "4 of 314 visits that browse the collection go on to the inquiry form.",
+      "problem": "Collection visitors rarely reach the inquiry form",
+      "cause": "After \"ADD TO INQUIRY\" in a piece's quick view, the selected-pieces bar stays hidden behind the view, so visitors see no way to send their picks.",
+      "kind": "change",
+      "target": {
+        "metric": "Rental inquiries submitted each week",
+        "window_days": 14
+      },
+      "cta": "Let quick view open inquiry",
+      "change": "Put a button to the inquiry form under \"ADDED TO INQUIRY\", so visitors can send their picks.",
+      "message": "In the collection's quick view, after I tap \"ADD TO INQUIRY\", the selected-pieces bar with \"REVIEW INQUIRY\" stays hidden behind the quick view, so there's no visible way to send the inquiry. Only 4 of 314 visits that browsed the collection went on to the inquiry form last week. Add a button under \"ADDED TO INQUIRY\" in the quick view that opens the inquiry form with the selected pieces, like the full piece page already has. This is step review-inquiry-in-quick-view in .lovable/north-star/next-steps.json.",
+      "split": [
+        {
+          "label": "All visits",
+          "reached": 314,
+          "went_on": 4
+        }
+      ],
+      "journey_step": "Browsed the collection",
+      "context": "Visits Dec 7–14, 2026: 668, none flagged as bots and no automated bursts found, so none left out. 314 visits opened the collection or a piece page; 4 of them opened the inquiry form later in the same visit (2 straight from the collection). 50 visits opened the inquiry form in total (27 landed on it directly, 17 came from the home page, 7 from the style brief page) and 7 visits pressed its send button. The quick view covers the whole screen above the selected-pieces bar, and its only buttons are \"ADD TO INQUIRY\" and \"VIEW FULL PAGE →\"; the full piece page already shows \"Review inquiry (n)\" under its add button. No page is marked slow. Plain code change; no extra skill."
+    },
+    {
+      "id": "redirect-old-page-addresses",
+      "lane": "drop-off",
+      "title": "Send old page addresses on to the matching pieces",
+      "status": "open",
+      "why": "120 visits arrived on an old page address and none of them opened a second page.",
+      "problem": "Visitors arriving on old piece addresses land on a not-found page",
+      "cause": "Old addresses from the earlier site, such as tables, chairs-stools or sofas-loveseats pages, show \"PAGE NOT FOUND\", so visitors never see those pieces.",
+      "kind": "change",
+      "target": {
+        "metric": "Rental inquiries submitted each week",
+        "window_days": 28
+      },
+      "cta": "Forward old addresses",
+      "change": "Send each old piece and category address to its match in the collection, so visitors can browse it.",
+      "message": "Last week 120 visits arrived on old page addresses from the earlier site (tables, chairs-stools, ut-furniture, sofas-loveseats, benches-ottomans, accents, benches-ottomans1, bars1, outdoor, lounge-tables and a few others) and all of them hit \"PAGE NOT FOUND\" and left. Forward those old addresses to the matching piece or category in the collection, the same way some old addresses (like bars and chairs) are already forwarded. This is step redirect-old-page-addresses in .lovable/north-star/next-steps.json.",
+      "context": "Visits Dec 7–14, 2026: 668, none left out as automated. 120 visits landed on an old address and viewed only that page; first path part and visits: tables 25, chairs-stools 21, ut-furniture 14, sofas-loveseats 10, benches-ottomans 10, accents 9, benches-ottomans1 9, bars1 6, outdoor 4, lounge-tables 3, about-us 2, rugs1 2, ut-styling 2, ut-lighting 2, a few single ones. All 120 came with no referring site, spread over every day and many countries (US 31, BR 16, GB 12), so some may be automated, though no burst showed. The app already forwards other old prefixes (bars, chairs, sofas, tables1, chairs-stools1 and similar) to the collection with the piece's name; the missing prefixes show the not-found page, whose only button is \"GO HOME\". Plain code change; no extra skill."
+    }
+  ]
+}
