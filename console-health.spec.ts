@@ -1,4 +1,4 @@
-import { test, expect, chromium, type ConsoleMessage } from "@playwright/test";
+import { test, expect, type ConsoleMessage } from "@playwright/test";
 
 // Broad console + network health check across critical routes.
 // Fails the build if any NEW console error or 4xx/5xx network response appears.
@@ -35,12 +35,7 @@ test.describe("site-wide console + network health", () => {
   test.setTimeout(180_000);
 
   for (const route of ROUTES) {
-    test(`no new console/network errors on ${route}`, async () => {
-      const browser = await chromium.launch({
-        executablePath: "/bin/chromium",
-        args: ["--no-sandbox"],
-      });
-      const page = await browser.newPage();
+    test(`no new console/network errors on ${route}`, async ({ page }) => {
       const errors: string[] = [];
 
       page.on("console", (msg: ConsoleMessage) => {
@@ -69,7 +64,6 @@ test.describe("site-wide console + network health", () => {
         errors.push(`nav: ${(e as Error).message}`);
       }
       await page.waitForTimeout(1500);
-      await browser.close();
 
       expect(errors, `Errors on ${route}:\n${errors.join("\n")}`).toHaveLength(0);
     });

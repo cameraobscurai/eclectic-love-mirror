@@ -12,7 +12,7 @@ import { getProductBrowseGroup } from "@/lib/collection-browse-groups";
 import { NormalizedProductImage } from "./NormalizedProductImage";
 import { withCdnWidth, buildCdnSrcSet } from "@/lib/image-url";
 import { resolveProductFit, withScaleNudge } from "./productFit";
-import { framedCoverSrc600, framedCoverSrcSet } from "@/lib/cover-framed";
+import { alternateFramedCoverSrc, framedCoverSrc600, framedCoverSrcSet } from "@/lib/cover-framed";
 
 interface ProductTileProps {
   product: CollectionProduct;
@@ -65,6 +65,15 @@ export function ProductTile({
   // Frame Studio: a saved derivative is already composed on the 5:4 tile
   // canvas, so it renders plainly — no fit rule, no transform, no measurement.
   const framedUrl = product.coverFramedUrl ?? null;
+  // A failed responsive candidate gets one retry at the other baked size.
+  // If both are unavailable, retain the existing raw/normalized cover path.
+  // Key failures by URL so a published replacement can recover immediately.
+  const [framedFailure, setFramedFailure] = useState<{
+    url: string;
+    retrySrc: string | null;
+  } | null>(null);
+  const framedRetry =
+    framedFailure && framedFailure.url === framedUrl ? framedFailure.retrySrc : undefined;
 
   const overrides = PRODUCT_TILE_OVERRIDES[product.id];
   const rawUrl = product.primaryImage?.url ?? null;
@@ -126,11 +135,11 @@ export function ProductTile({
                 {/* Debug: secondary-cap band (visible only under ?debug=media). */}
                 <div aria-hidden className="product-tile-media__cap" />
 
-                {framedUrl ? (
+                {framedUrl && framedRetry !== null ? (
                   <img
                     ref={captureLoadedImage}
-                    src={framedCoverSrc600(framedUrl)}
-                    srcSet={framedCoverSrcSet(framedUrl)}
+                    src={framedRetry ?? framedCoverSrc600(framedUrl)}
+                    srcSet={framedRetry === undefined ? framedCoverSrcSet(framedUrl) : undefined}
                     sizes="(min-width: 1024px) calc((min(100vw, 1600px) - 8rem) / 3), (min-width: 640px) 33vw, 50vw"
                     alt={product.primaryImage?.altText ?? product.title}
                     width={1500}
@@ -141,6 +150,17 @@ export function ProductTile({
                       fetchPriority: index < HIGH_FETCH_COUNT ? "high" : "auto",
                     } as Record<string, string>)}
                     onLoad={markLoaded}
+                    onError={(event) => {
+                      const failedSrc = event.currentTarget.currentSrc || event.currentTarget.src;
+                      setLoaded(false);
+                      setFramedFailure({
+                        url: framedUrl,
+                        retrySrc:
+                          framedRetry === undefined
+                            ? alternateFramedCoverSrc(framedUrl, failedSrc)
+                            : null,
+                      });
+                    }}
                     className="absolute inset-0 h-full w-full object-contain"
                   />
                 ) : product.primaryImage ? (

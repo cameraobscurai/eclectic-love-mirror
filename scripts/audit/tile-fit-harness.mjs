@@ -1,7 +1,7 @@
 // Tile fit harness — measures rendered product silhouettes on the collection
 // grid and checks them against the two numbers we actually care about:
 //
-//   width ratio within a row (min/max)  >= 0.80
+//   silhouette mass ratio within a row  >= 0.65
 //   floor-line spread within a row       <= 15px
 //
 // Tuning the fit solver by screenshot is what produced the last four
@@ -12,11 +12,12 @@
 //   node scripts/audit/tile-fit-harness.mjs --baseline             # rewrite baseline
 //   node scripts/audit/tile-fit-harness.mjs --url=http://localhost:8080
 //
-// Exit code is 1 when any row misses a threshold, so it can gate a build.
+// CI compares against the committed baseline, never rewriting it.
 
 import { chromium } from "playwright";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const args = Object.fromEntries(
   process.argv.slice(2).map((a) => {
@@ -38,7 +39,11 @@ const FLOOR_TOLERANCE = 4;
 
 // Chromium resolution: prefer Playwright's own download, fall back to the
 // system binary (the sandbox has /bin/chromium but no ms-playwright build).
-const EXECUTABLE = fs.existsSync("/bin/chromium") ? "/bin/chromium" : undefined;
+const EXECUTABLE =
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+  (!fs.existsSync(chromium.executablePath()) && fs.existsSync("/bin/chromium")
+    ? "/bin/chromium"
+    : undefined);
 
 /**
  * Acceptance numbers.
@@ -74,27 +79,21 @@ const SLICES = [
 ];
 
 /**
- * Tiles land on the same visual row when their silhouette bottoms are close.
- * Grouping on the bottom edge (not the top) is deliberate: the bottom is the
- * anchored edge, so it is the stable key even when silhouette heights differ.
+ * Row membership is layout geometry, not the silhouette edge being tested.
+ * A floating product must stay in its actual grid row even if its bottom
+ * moves a long way from its neighbours (or crosses into the next row).
  */
-function groupIntoRows(tiles) {
-  const sorted = [...tiles].sort((a, b) => a.bottom - b.bottom);
+export function groupIntoRows(tiles) {
   const rows = [];
-  for (const tile of sorted) {
-    const row = rows.find((r) => Math.abs(r.anchor - tile.bottom) < 160);
-    if (row) {
-      row.tiles.push(tile);
-      row.anchor = (row.anchor * (row.tiles.length - 1) + tile.bottom) / row.tiles.length;
-    } else {
-      rows.push({ anchor: tile.bottom, tiles: [tile] });
-    }
+  for (const tile of [...tiles].sort((a, b) => a.rowTop - b.rowTop)) {
+    const row = rows.find((r) => Math.abs(r.anchor - tile.rowTop) <= 2);
+    if (row) row.tiles.push(tile);
+    else rows.push({ anchor: tile.rowTop, tiles: [tile] });
   }
-  // A single-tile row can't be inconsistent with anything.
   return rows.filter((r) => r.tiles.length > 1);
 }
 
-function scoreRow(row) {
+export function scoreRow(row) {
   const masses = row.tiles.map((t) => Math.sqrt(t.w * t.h));
   const bottoms = row.tiles.map((t) => t.bottom);
   const massRatio = Math.min(...masses) / Math.max(...masses);
@@ -118,25 +117,44 @@ function scoreRow(row) {
  * Never identify tiles by their copy again.
  */
 const TILE_IMG_SELECTOR = ".product-tile-media img";
+const TILE_SELECTOR = ".collection-product-grid > li";
 
 async function measureSlice(page, slice) {
   const url = `${BASE}/collection?group=${slice.group}&subcategory=${slice.subcategory}`;
   await page.goto(url, { waitUntil: "networkidle" });
   await page.waitForSelector(TILE_IMG_SELECTOR, { timeout: 30000 });
 
-  // Lazy tiles only measure correctly once they've been in the viewport.
-  for (let i = 0; i < 14; i++) {
-    await page.mouse.wheel(0, 1400);
-    await page.waitForTimeout(300);
+  // Visit every actual tile, rather than jumping a fixed distance and hoping
+  // IntersectionObserver saw it. Force offscreen layout for the audit only:
+  // content-visibility:auto can otherwise return zero-size image rectangles.
+  await page.addStyleTag({
+    content: `${TILE_SELECTOR} { content-visibility: visible !important; }
+      ${TILE_IMG_SELECTOR} { transition: none !important; }`,
+  });
+  await page.mouse.move(0, 0);
+  const tileNodes = page.locator(TILE_SELECTOR);
+  for (let i = 0; i < (await tileNodes.count()); i++) {
+    await tileNodes.nth(i).evaluate((tile) => {
+      tile.scrollIntoView({ behavior: "instant", block: "center" });
+    });
+    await tileNodes.nth(i).locator(TILE_IMG_SELECTOR).waitFor({ timeout: 15_000 });
   }
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.waitForTimeout(1200);
+  const expectedTiles = await tileNodes.count();
 
   // Decode every tile image before measuring; a lazy image that has not
   // decoded reports naturalWidth 0 and would land in `broken`.
   await page.evaluate(async (sel) => {
     const imgs = [...document.querySelectorAll(sel)];
-    await Promise.all(imgs.map((i) => (i.decode ? i.decode().catch(() => {}) : null)));
+    await Promise.all(
+      imgs.map(async (img) => {
+        img.loading = "eager";
+        await Promise.race([
+          img.decode().catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 15_000)),
+        ]);
+      }),
+    );
   }, TILE_IMG_SELECTOR);
   await page.waitForTimeout(600);
 
@@ -146,10 +164,7 @@ async function measureSlice(page, slice) {
   // find the non-background bbox in the natural image, map it through
   // object-contain into the element's content box, then into page space.
   const tiles = await page.evaluate(async (sel) => {
-    const imgs = [...document.querySelectorAll(sel)].filter((img) => {
-      const r = img.getBoundingClientRect();
-      return r.width >= 60 && r.height >= 60;
-    });
+    const imgs = [...document.querySelectorAll(sel)];
 
     // The rendered <img> has no crossorigin attribute, so drawing it taints the
     // canvas. Re-fetch each source through an anonymous-CORS Image — the same
@@ -164,6 +179,7 @@ async function measureSlice(page, slice) {
         im.onload = () => resolve(im);
         im.onerror = () => resolve(null);
         im.src = src;
+        setTimeout(() => resolve(null), 15_000);
       });
       probeCache.set(src, p);
       return p;
@@ -208,17 +224,24 @@ async function measureSlice(page, slice) {
     };
 
     const out = [];
+    await Promise.all(imgs.map((img) => probe(img.currentSrc || img.src)));
     for (const img of imgs) {
       const r = img.getBoundingClientRect();
       const title = (img.alt || "").trim();
+      const rowTop =
+        img.closest(".product-tile-media").getBoundingClientRect().top + window.scrollY;
       if (img.naturalWidth === 0) {
-        out.push({ title, broken: true });
+        out.push({ title, src: img.currentSrc || img.src, broken: true });
+        continue;
+      }
+      if (r.width <= 0 || r.height <= 0 || Number(getComputedStyle(img).opacity) === 0) {
+        out.push({ title, src: img.currentSrc || img.src, unmeasurable: true });
         continue;
       }
       const im = await probe(img.currentSrc || img.src);
       const box = im ? silhouette(im) : null;
       if (!box) {
-        out.push({ title, unmeasurable: true });
+        out.push({ title, src: img.currentSrc || img.src, unmeasurable: true });
         continue;
       }
       // object-contain: the drawn content is centred inside the element box.
@@ -230,6 +253,7 @@ async function measureSlice(page, slice) {
       const top = r.top + (r.height - contentH) / 2;
       out.push({
         title,
+        rowTop,
         left: Math.round(left + contentW * box.x0),
         w: Math.round(contentW * (box.x1 - box.x0)),
         h: Math.round(contentH * (box.y1 - box.y0)),
@@ -242,16 +266,15 @@ async function measureSlice(page, slice) {
 
   const measured = tiles.filter((t) => !t.broken && !t.unmeasurable);
 
-  // Trust gate. A slice that finds no tiles, or measures fewer than 60% of the
-  // tiles it found, is reporting on nothing — that is a harness failure and it
-  // throws instead of returning a number the eye would read as a pass.
+  // Every rendered tile must participate. Dropping even one missing image
+  // changes row membership and can turn a genuine regression into a pass.
   if (tiles.length === 0) {
     throw new Error(`no product tiles matched ${TILE_IMG_SELECTOR} at ${url}`);
   }
-  if (measured.length < 2 || measured.length / tiles.length < 0.6) {
+  if (measured.length < 2 || measured.length !== expectedTiles) {
     throw new Error(
-      `only ${measured.length}/${tiles.length} tiles measurable at ${url} ` +
-        `(broken ${tiles.filter((t) => t.broken).length}, unmeasurable ${tiles.filter((t) => t.unmeasurable).length})`,
+      `only ${measured.length}/${expectedTiles} tiles measurable at ${url}; ` +
+        `missing images: ${JSON.stringify(tiles.filter((t) => t.broken || t.unmeasurable))}`,
     );
   }
 
@@ -323,7 +346,9 @@ async function main() {
   }
 
   const payload = { generatedAt: new Date().toISOString(), thresholds: THRESHOLDS, results };
+  if (args.report) fs.writeFileSync(args.report, JSON.stringify(payload, null, 2));
   if (WRITE_BASELINE) {
+    if (results.some((r) => r.error)) throw new Error("cannot baseline unmeasurable slices");
     fs.writeFileSync(BASELINE_PATH, JSON.stringify(payload, null, 2));
     console.log(`\nbaseline written: ${BASELINE_PATH}`);
     console.log(`\ntotal failing rows: ${failing}`);
@@ -340,7 +365,7 @@ async function main() {
     for (const r of results) {
       const b = base.results.find((x) => x.slice === r.slice);
       if (!b) {
-        console.log(`  ${r.slice.padEnd(34)} (new slice — not in baseline)`);
+        regressions.push(`${r.slice}: missing baseline`);
         continue;
       }
       if (r.error) {
@@ -348,7 +373,10 @@ async function main() {
         regressions.push(`${r.slice}: harness error ${r.error}`);
         continue;
       }
-      if (b.error) continue;
+      if (b.error) {
+        regressions.push(`${r.slice}: invalid baseline`);
+        continue;
+      }
       const d = r.failing - b.failing;
       const massDrop = (b.worstMassRatio ?? 0) - (r.worstMassRatio ?? 0);
       const floorGrow = (r.worstFloorSpread ?? 0) - (b.worstFloorSpread ?? 0);
@@ -384,7 +412,9 @@ async function main() {
   process.exit(failing > 0 ? 1 : 0);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

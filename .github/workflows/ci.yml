@@ -50,7 +50,7 @@ jobs:
         run: bun run lint
 
       - name: Production build
-        run: bun run build
+        run: bash scripts/audit/with-public-env.sh bun run build
 
   fit-and-console-health:
     runs-on: ubuntu-latest
@@ -85,8 +85,9 @@ jobs:
         run: bunx playwright install --with-deps chromium
 
       - name: Start dev server
+        id: preview
         run: |
-          bun run dev > /tmp/dev-server.log 2>&1 &
+          bash scripts/audit/with-public-env.sh bun run dev > /tmp/dev-server.log 2>&1 &
           for i in $(seq 1 90); do
             curl -sf -o /dev/null http://localhost:8080/ && exit 0
             sleep 2
@@ -102,6 +103,7 @@ jobs:
       # Includes layout-visual.spec.ts — QuickView + PDP screenshot
       # regression. Re-baseline intentionally with `bun run visual:baseline`.
       - name: Console + network health + visual regression
+        if: ${{ !cancelled() && steps.preview.outcome == 'success' }}
         run: bunx playwright test
 
       - name: Upload visual diffs

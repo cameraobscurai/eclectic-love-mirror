@@ -1,4 +1,4 @@
-import { test, expect, chromium, type ConsoleMessage } from "@playwright/test";
+import { test, expect, type ConsoleMessage } from "@playwright/test";
 
 const BASE_URL = "http://localhost:8080";
 
@@ -27,12 +27,7 @@ const isKnownUrl = (url?: string) => !!url && NOISY_URL_HOSTS.some((re) => re.te
 test.describe("/stylebrief console health", () => {
   test.setTimeout(60_000);
 
-  test("no new console errors on /stylebrief", async () => {
-    const browser = await chromium.launch({
-      executablePath: "/bin/chromium",
-      args: ["--no-sandbox"],
-    });
-    const page = await browser.newPage();
+  test("no new console errors on /stylebrief", async ({ page }) => {
     const errors: string[] = [];
 
     const record = (msg: ConsoleMessage) => {
@@ -53,8 +48,6 @@ test.describe("/stylebrief console health", () => {
     await page.goto(`${BASE_URL}/stylebrief`, { waitUntil: "networkidle" });
     // Let post-hydration effects flush.
     await page.waitForTimeout(1500);
-
-    await browser.close();
 
     if (errors.length) {
       console.error("=== ERRORS START ===\n" + errors.join("\n===\n") + "\n=== ERRORS END ===");
