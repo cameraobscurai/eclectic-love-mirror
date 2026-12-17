@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
-import { Link } from "@tanstack/react-router";
 import { useFocusTrap } from "@/hooks/use-focus-trap";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -14,7 +13,7 @@ import { withCdnWidth } from "@/lib/image-url";
 import { NormalizedProductImage } from "./NormalizedProductImage";
 import { resolveProductFit } from "./productFit";
 import { glassBand, glassBandLightNoBottom, glassBandLightNoTop } from "@/lib/glass";
-import { analytics } from "@/lib/analytics";
+import { analytics, track } from "@/lib/analytics";
 import { quickViewSpecs } from "@/lib/quick-view-specs";
 
 interface QuickViewModalProps {
@@ -358,7 +357,7 @@ export function QuickViewModal({
         >
           <p className="text-[10px] uppercase tracking-[0.28em] text-charcoal/70">
             {/* Name the surface: this is a peek, not the page. The only exit
-                to the full page is the outlined CTA in the footer. */}
+                to the full product page is the outlined CTA in the footer. */}
             <span className="text-charcoal">QUICK VIEW</span>
             {product.displayCategory ? (
               <span className="text-charcoal/45"> · {product.displayCategory}</span>
@@ -849,10 +848,24 @@ export function QuickViewModal({
               >
                 {inInquiry ? "ADDED TO INQUIRY" : "ADD TO INQUIRY"}
               </button>
-              {/* The ONE control that leaves the peek. The URL is already
-                  masked to /collection/{slug}, so a same-URL <a> click is a
-                  no-op — unmask it via the router instead, keeping the href
-                  for middle-click / new-tab / crawlers. */}
+              {/* Leave the masked peek without restoring the grid scroll on
+                  /contact. The form reads the same persisted inquiry list. */}
+              {inquiry.count > 0 && (
+                <a
+                  href="/contact#inquiry"
+                  onClick={() =>
+                    track("inquiry_review_clicked", {
+                      source: "quick_view",
+                      item_count: inquiry.count,
+                    })
+                  }
+                  className="block w-full text-center px-6 py-3 text-[10px] uppercase tracking-[0.28em] text-charcoal/80 border border-charcoal/20 hover:text-charcoal hover:border-charcoal/60 transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-charcoal"
+                >
+                  Review inquiry ({inquiry.count})
+                </a>
+              )}
+              {/* Full-page navigation deliberately leaves the masked peek.
+                  Keep the href for middle-click / new-tab / crawlers. */}
               <a
                 href={`/collection/${product.slug}`}
                 aria-label={`View the full page for ${product.title}`}
