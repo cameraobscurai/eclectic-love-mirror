@@ -96,7 +96,7 @@ jobs:
       # Keep the North Star inquiry regression independent of the unrelated
       # tile-fit gate (a failure there previously skipped all browser checks).
       - name: Quick View inquiry desktop and mobile
-        run: bunx playwright test quickview-view-full-page.spec.ts --grep "QuickView inquiry"
+        run: bunx playwright test quickview-view-full-page.spec.ts
 
       # Fit / floor-anchoring regression gate. Compares measured silhouettes
       # against scripts/audit/tile-fit-baseline.json. To intentionally retune a
