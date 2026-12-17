@@ -93,6 +93,11 @@ jobs:
           done
           echo "dev server never became ready"; cat /tmp/dev-server.log; exit 1
 
+      # Keep the North Star inquiry regression independent of the unrelated
+      # tile-fit gate (a failure there previously skipped all browser checks).
+      - name: Quick View inquiry desktop and mobile
+        run: bunx playwright test quickview-view-full-page.spec.ts --grep "QuickView inquiry"
+
       # Fit / floor-anchoring regression gate. Compares measured silhouettes
       # against scripts/audit/tile-fit-baseline.json. To intentionally retune a
       # category, run `bun run fit:baseline` locally and commit the new baseline.
