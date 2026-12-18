@@ -10,6 +10,7 @@ export default defineConfig({
     "stylebrief-console.spec.ts",
     "audit-pages.spec.ts",
     "quickview-view-full-page.spec.ts",
+    "legacy-redirects.spec.ts",
     "inventory-e2e.spec.ts",
     "family-board.spec.ts",
     "layout-visual.spec.ts",

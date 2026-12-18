@@ -1,6 +1,7 @@
 import { createStart } from "@tanstack/react-start";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 import { securityMiddleware } from "@/lib/security-middleware";
+import { legacyRedirectMiddleware } from "@/lib/legacy-redirect-middleware";
 
 // Global request middleware: CSRF origin check + security headers + no-store
 // on /admin and /stylebrief. A custom start.ts opts out of TanStack's built-in
@@ -11,6 +12,6 @@ import { securityMiddleware } from "@/lib/security-middleware";
 // caller. Without this, admin serverFns throw 401 and the client surfaces
 // "Error: [object Response]".
 export const startInstance = createStart(() => ({
-  requestMiddleware: [securityMiddleware],
+  requestMiddleware: [securityMiddleware, legacyRedirectMiddleware],
   functionMiddleware: [attachSupabaseAuth],
 }));
