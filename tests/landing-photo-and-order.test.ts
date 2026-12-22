@@ -37,6 +37,7 @@ describe("framed covers follow the real photo", () => {
   it("renders tableware live but keeps its approved set photo", () => {
     expect(usesFramedCover("tableware")).toBe(false);
     expect(usesFramedCover("serveware")).toBe(false);
+    expect(usesFramedCover("rugs")).toBe(false);
     expect(usesFramedCover("seating")).toBe(true);
     expect(approvedCoverSource("tableware", meta, [COUPE, SET])).toBe(SET);
     expect(approvedCoverSource("tableware", meta, [COUPE])).toBeNull();

@@ -212,9 +212,11 @@ const RULES: Record<string, FitRule> = {
     anchor: "center",
     anchorY: 0.55,
     centerX: 0.5,
-    clampMin: 0.6,
+    // The height cap alone would shrink every rug below this, so the floor is
+    // what sets the size, and it sets the same size for all of them.
+    clampMin: 0.7,
     clampMax: 1.2,
-    fallback: CENTER_FALLBACK,
+    fallback: { ...CENTER_FALLBACK, scale: 0.7 },
   },
   "large-decor": {
     primary: "height",

@@ -36,8 +36,9 @@ export function framedCoverSrcSet(url: string): string | undefined {
  * floors small objects at `clampMin`. For tight-cropped plate, flatware and
  * glass sets those two answers are ~2x apart, so the page painted a full-size
  * set and then swapped in a tiny one. The live size is the approved one.
+ * Rugs mixed both on one page: 37% of the tile beside 56% (22 Dec 2026).
  */
-const LIVE_COVER_CATEGORIES = new Set(["tableware", "serveware"]);
+const LIVE_COVER_CATEGORIES = new Set(["tableware", "serveware", "rugs"]);
 
 export function usesFramedCover(categorySlug: string | null | undefined): boolean {
   return !LIVE_COVER_CATEGORIES.has(categorySlug ?? "");
