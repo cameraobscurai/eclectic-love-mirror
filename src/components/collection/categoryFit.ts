@@ -206,17 +206,18 @@ const RULES: Record<string, FitRule> = {
     fallback: CENTER_FALLBACK,
   },
   rugs: {
+    // Sized like a sofa: fill the tile. The old height cap (35% of the tile)
+    // was what made every rug tiny. The cap now also lines rugs up row by row,
+    // whatever margin the photo was exported with.
     primary: "width",
-    primaryTarget: 0.88,
-    secondaryMax: 0.35,
+    primaryTarget: 0.86,
+    secondaryMax: 0.74,
     anchor: "center",
-    anchorY: 0.55,
+    anchorY: 0.5,
     centerX: 0.5,
-    // The height cap alone would shrink every rug below this, so the floor is
-    // what sets the size, and it sets the same size for all of them.
-    clampMin: 0.7,
+    clampMin: 0.5,
     clampMax: 1.2,
-    fallback: { ...CENTER_FALLBACK, scale: 0.7 },
+    fallback: { ...CENTER_FALLBACK, scale: 0.78 },
   },
   "large-decor": {
     primary: "height",
