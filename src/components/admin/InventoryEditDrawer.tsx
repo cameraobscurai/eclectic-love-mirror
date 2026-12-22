@@ -13,6 +13,7 @@ import {
 } from "@/lib/products-admin.functions";
 import { activeFramedCover } from "@/lib/cover-framed";
 import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { splitPlacement } from "@/lib/placement-patch";
 import { publishSoon } from "@/lib/publish-queue";
 import { listTaxonomyTree, assignTaxonomy } from "@/lib/taxonomy-admin.functions";
 
@@ -183,13 +184,8 @@ export function InventoryEditDrawer({
           // Taxonomy is NOT a plain column write. The pair is revalidated
           // against the reference tables and stamps taxonomy_review — that's
           // assignTaxonomy's job, so split it out of the ordinary patch.
-          const { collection_slug, category_slug, ...rest } = patch as Record<
-            string,
-            string | undefined
-          >;
-          if (collection_slug && category_slug) {
-            await assign({ data: { ids: [id], collection_slug, category_slug } });
-          }
+          const { placement, rest } = splitPlacement(patch, row);
+          if (placement) await assign({ data: { ids: [id], ...placement } });
           if (Object.keys(rest).length > 0) {
             await upd({ data: { id, patch: rest } });
           }

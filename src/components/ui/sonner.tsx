@@ -6,6 +6,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       className="toaster group"
+      // Bottom right is where the admin Save button is. The box opened under the
+      // pointer, and a hovered toast never times out, so "Saved" stayed forever.
+      position="bottom-left"
       toastOptions={{
         classNames: {
           toast:

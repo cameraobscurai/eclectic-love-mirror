@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ADMIN_CATEGORIES, CATEGORY_SUBCATEGORIES } from "@/lib/admin-categories";
 import { PARENT_SUBS } from "@/lib/collection-parents";
+import { splitPlacement } from "@/lib/placement-patch";
 import { publishNow, publishSoon } from "@/lib/publish-queue";
 import { isPublishPending } from "@/lib/publish-pending";
 import { legacyCategoryFor } from "@/lib/taxonomy-legacy";
@@ -48,5 +49,21 @@ describe("publish queue", () => {
     await publishNow(async () => {});
     expect(publish).toHaveBeenCalledTimes(1);
     expect(isPublishPending()).toBe(false);
+  });
+});
+
+describe("moving a piece", () => {
+  const row = { collection_slug: "cocktail-bar", category_slug: "bars" };
+  it("saves when only the category changed (Bar Carts, 22 Dec)", () => {
+    expect(splitPlacement({ category_slug: "storage", title: "x" }, row)).toEqual({
+      placement: { collection_slug: "cocktail-bar", category_slug: "storage" },
+      rest: { title: "x" },
+    });
+  });
+  it("leaves the place alone when it was not touched", () => {
+    expect(splitPlacement({ title: "x" }, row)).toEqual({ placement: null, rest: { title: "x" } });
+  });
+  it("refuses half a pair out loud", () => {
+    expect(() => splitPlacement({ collection_slug: "rugs", category_slug: "" }, row)).toThrow();
   });
 });
