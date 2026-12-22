@@ -220,8 +220,12 @@ export async function getCollectionCatalogBase(): Promise<CatalogPayload> {
   return baseLoadPromise;
 }
 
-/** Longest the first paint may wait for the published snapshot. */
-const FIRST_PAINT_WAIT_MS = 1_500;
+/**
+ * Longest the first paint may wait for the published snapshot. This is an
+ * outage guard, not a speed budget: a freshly started worker needs a second or
+ * two, and giving up on it paints August's photos and then swaps them.
+ */
+const FIRST_PAINT_WAIT_MS = 4_000;
 
 /**
  * First-paint projection of the PUBLISHED catalog.
@@ -277,13 +281,14 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
   if (loadPromise && Date.now() - loadStartedAt < LOAD_STUCK_MS) return loadPromise;
   loadStartedAt = Date.now();
   loadPromise = (async () => {
-    const base = await getCollectionCatalogBase();
+    // Side by side: on a cold worker each of these is a good part of a second.
+    const [base, snapshot] = await Promise.all([getCollectionCatalogBase(), fetchLiveOverlay()]);
 
     // LIVE overlay — admin edits (reorder, image uploads/reorder, cover
     // swaps, card backgrounds) write to DB and show up on the next site load
     // without re-baking the JSON snapshot. Keyed by rms_id since baked
     // products may use the RMS id as their primary id.
-    const { map: overlay, deleted } = await fetchLiveOverlay();
+    const { map: overlay, deleted } = snapshot;
 
     // Filename-level identity so the same photo under a different signed /
     // versioned URL is not duplicated inside a family tile.
