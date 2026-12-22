@@ -69,6 +69,10 @@ const CENTER_FALLBACK: FitFallback = {
   top: 0.25,
 };
 
+/** Tight-cropped set photos all solve to the 0.75 floor, so start there: the
+ *  first tile paints before it is measured and must not jump when it is. */
+const TABLETOP_FALLBACK: FitFallback = { ...CENTER_FALLBACK, scale: 0.75 };
+
 const CEILING_FALLBACK: FitFallback = {
   scale: 0.95,
   cx: 0.5,
@@ -177,7 +181,7 @@ const RULES: Record<string, FitRule> = {
     centerX: 0.5,
     clampMin: 0.75,
     clampMax: 1.2,
-    fallback: CENTER_FALLBACK,
+    fallback: TABLETOP_FALLBACK,
   },
   serveware: {
     primary: "area",
@@ -188,7 +192,7 @@ const RULES: Record<string, FitRule> = {
     centerX: 0.5,
     clampMin: 0.75,
     clampMax: 1.2,
-    fallback: CENTER_FALLBACK,
+    fallback: TABLETOP_FALLBACK,
   },
   "pillows-throws": {
     primary: "area",

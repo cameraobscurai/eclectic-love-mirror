@@ -77,3 +77,15 @@ export function approvedCoverSource(
   if (typeof src !== "string" || isFramedCoverStale(meta, images)) return null;
   return src;
 }
+
+/** The framed cover a row's public tile really uses, or null when it renders
+ *  its own first photo. Admin previews must ask this, not read the column. */
+export function activeFramedCover(row: {
+  category?: string | null;
+  images?: string[] | null;
+  cover_framed_url?: string | null;
+  cover_framed_meta?: unknown;
+}): string | null {
+  if (!row.cover_framed_url || !usesFramedCover(row.category)) return null;
+  return isFramedCoverStale(row.cover_framed_meta, row.images) ? null : row.cover_framed_url;
+}

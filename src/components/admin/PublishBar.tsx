@@ -4,21 +4,15 @@ import { UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 import { getPublishStatus, publishCatalogOverlay } from "@/lib/photos-admin.functions";
-import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
-import {
-  clearPublishPending,
-  isPublishPending,
-  subscribePublishPending,
-} from "@/lib/publish-pending";
+import { isPublishPending, subscribePublishPending } from "@/lib/publish-pending";
+import { publishNow } from "@/lib/publish-queue";
 
 /**
  * Global "Publish" control, mounted in the admin header on every /admin page.
  *
- * Why it lives in the chrome and not on one page: every edit surface (new
- * product, inventory drawer, photo reorder) writes to the database, but the
- * public site reads a published snapshot. Before this existed, the publish
- * step lived only on /admin/photos, so edits made anywhere else silently
- * never reached eclectichive.com.
+ * Products, photos and order publish themselves after a save (publish-queue).
+ * This is the manual route: for the bulk tools that don't, for a publish that
+ * failed, and for anyone who wants to be sure.
  */
 export function PublishBar() {
   const publishFn = useServerFn(publishCatalogOverlay);
@@ -56,9 +50,7 @@ export function PublishBar() {
     setBusy(true);
     const id = toast.loading("PUBLISHING TO LIVE SITE…");
     try {
-      const res = await publishFn();
-      invalidateCollectionCatalog();
-      clearPublishPending();
+      const res = await publishNow(publishFn);
       setCount(0);
       toast.success(`PUBLISHED · ${res.count} PRODUCTS LIVE · THE SITE NOW MATCHES THE ADMIN`, {
         id,

@@ -63,7 +63,7 @@ import {
   productMatchesSub,
   type ParentId,
 } from "@/lib/collection-parents";
-import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
+import { publishNow, publishSoon } from "@/lib/publish-queue";
 import { mergeSubsetOrder } from "@/lib/reorder-subset";
 import { applyTombstones } from "@/lib/tombstones";
 import {
@@ -589,22 +589,7 @@ function CategoryGrid({
   // (and looks reverted here on reload) until one is written. Same behaviour
   // as photo edits: publish shortly after the last save.
   const publishFn = useServerFn(publishCatalogOverlay);
-  const publishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const schedulePublish = useCallback(() => {
-    markPublishPending();
-    if (publishTimer.current) clearTimeout(publishTimer.current);
-    publishTimer.current = setTimeout(() => {
-      publishTimer.current = null;
-      void publishFn()
-        .then(() => {
-          invalidateCollectionCatalog();
-          clearPublishPending();
-        })
-        .catch(() => {
-          // Non-fatal: the order is saved. The header Publish button stays lit.
-        });
-    }, 1500);
-  }, [publishFn]);
+  const schedulePublish = useCallback(() => publishSoon(publishFn), [publishFn]);
 
   const scheduleSave = useCallback(
     (next: Item[]) => {
@@ -612,6 +597,7 @@ function CategoryGrid({
       const ids = next.map((i) => i.rms_id).filter(Boolean);
       const sig = ids.join("|");
       if (sig === lastSaved.current) {
+        saveNowRef.current = null;
         // User dragged back to the last-saved order — nothing to persist.
         // Clear any leftover "pending" from the prior drag so the badge
         // doesn't stick on orange forever.
@@ -621,10 +607,17 @@ function CategoryGrid({
         return;
       }
       setSaveState("pending");
+      saveNowRef.current = async () => {
+        saveNowRef.current = null;
+        await reorderFn({ data: { category: parent, ids } });
+        invalidateCollectionCatalog();
+        schedulePublish();
+      };
       // 1500ms debounce — gives the merchandiser room for 3-4 follow-up
       // drags before the storefront sees an intermediate state.
       saveTimer.current = setTimeout(async () => {
         setSaveState("syncing");
+        saveNowRef.current = null;
         try {
           await reorderFn({ data: { category: parent, ids } });
           lastSaved.current = sig;
@@ -652,9 +645,13 @@ function CategoryGrid({
     scheduleSave(items);
   }, [items, scheduleSave]);
 
+  // Leaving the page inside the 1.5 s debounce used to drop the new order.
+  // Save it on the way out, then publish.
+  const saveNowRef = useRef<(() => Promise<unknown>) | null>(null);
   useEffect(
     () => () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      void saveNowRef.current?.().catch(() => {});
     },
     [],
   );
@@ -1319,11 +1316,10 @@ function PublishButton() {
     setState("publishing");
     setMsg(null);
     try {
-      const res = await publishFn();
+      const res = await publishNow(publishFn);
       setState("done");
       setLastAt(Date.now());
       setMsg(`${res.count} products published`);
-      invalidateCollectionCatalog();
     } catch (e) {
       setState("error");
       setMsg((e as Error).message);
@@ -1342,7 +1338,7 @@ function PublishButton() {
         {state === "publishing" ? "Publishing…" : "Publish to live site"}
       </button>
       <p className="mt-2 text-[10px] leading-snug text-charcoal/55">
-        Snapshots current edits so the live site serves them from cache.
+        Saves go to the site by themselves. Use this if you want to be sure.
       </p>
       {state === "done" && msg && (
         <p className="mt-2 text-[10px] uppercase tracking-[0.14em] text-emerald-700">

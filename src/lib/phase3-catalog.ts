@@ -169,6 +169,12 @@ let cachedAt = 0;
  * change" report. A short TTL keeps SSR cheap and still self-heals.
  */
 const CATALOG_TTL_MS = 30_000;
+/** A load still pending after this long is abandoned and started again. */
+const LOAD_STUCK_MS = 5_000;
+let loadStartedAt = 0;
+/** Last catalog that really had the published snapshot in it. A slow moment
+ *  should fall back to this, not to the bake. */
+let lastPublished: CatalogPayload | null = null;
 let baseCached: CatalogPayload | null = null;
 let baseLoadPromise: Promise<CatalogPayload> | null = null;
 let categoryDisplayOrder: string[] = [];
@@ -191,11 +197,9 @@ function bustImages(imgs: CollectionImage[], version: number): CollectionImage[]
 }
 
 /**
- * Baked-only catalog — zero network. The /collection route loader awaits
- * this so first paint never blocks on the Supabase overlay round-trip
- * (which was 200–800ms on cold visits). Admin overlay edits (reorder,
- * image uploads, card backgrounds, focal points) are merged in post-mount
- * via getCollectionCatalog().
+ * Baked-only catalog — zero network. Input to the published merge below and
+ * the fallback when the snapshot can't be reached. Never paint from it
+ * directly: it is as old as the last bake.
  */
 export async function getCollectionCatalogBase(): Promise<CatalogPayload> {
   if (baseCached) return baseCached;
@@ -217,20 +221,42 @@ export async function getCollectionCatalogBase(): Promise<CatalogPayload> {
 }
 
 /**
- * First-paint projection of the base catalog.
+ * Longest the first paint may wait for the published snapshot. This is an
+ * outage guard, not a speed budget: a freshly started worker needs a second or
+ * two, and giving up on it paints August's photos and then swaps them.
+ */
+const FIRST_PAINT_WAIT_MS = 4_000;
+
+/**
+ * First-paint projection of the PUBLISHED catalog.
+ *
+ * This used to project the baked snapshot and let the client swap the live data
+ * in afterwards. That made every fresh load open on the bake: replaced photos,
+ * old names, old order, missing new pieces, then a visible jump to the truth.
+ * The product page always read the published catalog, so the two disagreed.
+ * Now both read the same thing. The bake is only the fallback when the
+ * snapshot is slow or unreachable, so the page can never hang on it.
  *
  * The /collection loader's return value is serialized into the HTML document
  * for hydration, so every byte here is downloaded twice — once as HTML, once
  * as the JS chunk the client loads anyway. `images[]`, `variants[]`,
  * `sourceUrl` and `description` are ~40% of the catalog and none of them are
  * read during the grid's first render; they arrive with the full catalog
- * post-mount, in the same effect that applies the admin overlay.
+ * post-mount.
  *
  * Anything the grid paints on first render MUST stay in this projection, or
  * SSR and the first client render disagree and React discards the tree.
  */
 export async function getCollectionCatalogFirstPaint(): Promise<CatalogPayload> {
-  const base = await getCollectionCatalogBase();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const published = await Promise.race([
+    getCollectionCatalog().catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), FIRST_PAINT_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  const base = published ?? lastPublished ?? (await getCollectionCatalogBase());
   const products = base.products.map((p) => {
     const { images: _images, variants: _variants, sourceUrl: _src, description: _d, ...rest } = p;
     return {
@@ -250,15 +276,19 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
     cached = null;
     loadPromise = null;
   }
-  if (loadPromise) return loadPromise;
+  // A worker can be torn away from the request that started this load, leaving
+  // a promise that never settles. Don't let later visitors wait on it.
+  if (loadPromise && Date.now() - loadStartedAt < LOAD_STUCK_MS) return loadPromise;
+  loadStartedAt = Date.now();
   loadPromise = (async () => {
-    const base = await getCollectionCatalogBase();
+    // Side by side: on a cold worker each of these is a good part of a second.
+    const [base, snapshot] = await Promise.all([getCollectionCatalogBase(), fetchLiveOverlay()]);
 
     // LIVE overlay — admin edits (reorder, image uploads/reorder, cover
     // swaps, card backgrounds) write to DB and show up on the next site load
     // without re-baking the JSON snapshot. Keyed by rms_id since baked
     // products may use the RMS id as their primary id.
-    const { map: overlay, deleted } = await fetchLiveOverlay();
+    const { map: overlay, deleted } = snapshot;
 
     // Filename-level identity so the same photo under a different signed /
     // versioned URL is not duplicated inside a family tile.
@@ -514,6 +544,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
 
     cached = { products: live, facets, total: live.length };
     cachedAt = Date.now();
+    if (overlay.size > 0) lastPublished = cached;
     return cached;
   })();
   return loadPromise;
@@ -617,8 +648,11 @@ async function fetchLiveOverlay(): Promise<{
           const manifest = (await manRes.json()) as { overlayKey?: string };
           if (manifest.overlayKey) {
             const res = await fetch(
+              // No `cache` option here. Cloudflare throws on "force-cache", which
+              // sent every SERVER read past the snapshot to the raw database,
+              // so product pages and the grid showed different photos. The blob
+              // is immutable with a one-year max-age, so browsers cache it anyway.
               `${base}/storage/v1/object/public/squarespace-mirror/${manifest.overlayKey}`,
-              { cache: "force-cache" },
             );
             if (res.ok) {
               const payload = (await res.json()) as {

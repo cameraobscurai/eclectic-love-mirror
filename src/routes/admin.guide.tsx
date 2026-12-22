@@ -50,7 +50,7 @@ const STEPS: Step[] = [
   {
     n: "02",
     title: "Add a product",
-    intro: "One product at a time. Title and category are the only required fields.",
+    intro: "One product at a time. Title and where it lives are the only required fields.",
     items: [
       {
         label: "Open /admin/products, click + New product",
@@ -61,8 +61,8 @@ const STEPS: Step[] = [
         body: "Exactly how it should read on the site. Example: Travertine Side Table.",
       },
       {
-        label: "Category",
-        body: "Pick from the 14 live categories: Seating, Tables, Cocktail & Bar, Tableware, Serveware, Pillows & Throws, Rugs, Lighting, Candlelight, Chandeliers, Large Decor, Styling, Storage, Furs & Pelts.",
+        label: "Where it lives",
+        body: "Collection, then Category. Same words as the site: Lounge Seating → Benches. You are only asked once.",
       },
       {
         label: "Quantity and dimensions",
@@ -70,7 +70,7 @@ const STEPS: Step[] = [
       },
       {
         label: "Save",
-        body: "The product is created hidden. It will not appear on the site until it has a photo and you publish.",
+        body: "“Save & put on site” goes live in a few seconds and needs a photo. “Save hidden” keeps it in the admin until you show it.",
       },
     ],
   },
@@ -88,8 +88,8 @@ const STEPS: Step[] = [
         body: "Plain white background, product centered, no props. The site trims and re-centers automatically — it can't fix a busy background.",
       },
       {
-        label: "Drag to reorder",
-        body: "The first image is the cover. That's the one on the collection grid and in search.",
+        label: "Pick the cover",
+        body: "Click Make cover, or drag a photo to first place. The first image is the cover. That's the one on the collection grid and in search.",
       },
       {
         label: "Set the focal point if needed",
@@ -124,23 +124,26 @@ const STEPS: Step[] = [
   {
     n: "05",
     title: "Publish",
-    intro: "Edits are saved instantly, but the public site reads a published snapshot.",
+    intro: "Saving a product, photo or order puts it on the site by itself within a few seconds.",
     items: [
       {
-        label: "Finish your batch of edits",
-        body: "Save each product as you go. Nothing is lost between sessions.",
+        label: "Save as you go",
+        body: "Each save updates the site. Hidden pieces stay hidden.",
       },
-      { label: "Find the black Publish button", body: "Top right of every admin page." },
       {
-        label: "Click Publish and wait for confirmation",
-        body: "Takes a few seconds. It rebuilds the catalog the public site reads.",
+        label: "Orange dot on Publish?",
+        body: "Something is saved but not on the site yet, usually from the bulk tools. Click it.",
+      },
+      {
+        label: "Not sure? Click Publish anyway",
+        body: "Takes a few seconds and never does any harm.",
       },
       {
         label: "Check the result",
         body: "Open eclectichive.com/collection in a new tab and confirm your items appear.",
       },
     ],
-    note: "If you skip Publish, your edits are saved but invisible to clients. Publish once at the end of each session.",
+    note: "A page already open in your browser needs a refresh to show the change.",
   },
   {
     n: "06",
@@ -159,7 +162,10 @@ const STEPS: Step[] = [
         label: "Use search and filters",
         body: "Search covers the entire collection, not just the category you're in. Filter by Hidden to find unfinished items.",
       },
-      { label: "Publish at the end", body: "One publish per session is enough." },
+      {
+        label: "Glance at Publish before you go",
+        body: "No orange dot means the site is up to date.",
+      },
     ],
   },
 ];

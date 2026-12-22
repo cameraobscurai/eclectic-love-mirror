@@ -264,6 +264,17 @@ the visible delay, and that delay is a written number with a test, not folklore.
 dropped in the merge for existing products; the edit appeared to save and never
 appeared live.
 
+**22 Dec 2026.** Two amendments after the owner reported "the cover is right on
+the product page but not on the collection page":
+
+- The server never read the snapshot. It passed `cache: "force-cache"`, which
+  Cloudflare rejects, so server reads fell through to the raw database while the
+  grid read the snapshot. Server and browser now read the same snapshot, on the
+  first paint too. The bake is only a fallback.
+- Saving a product, photo or order publishes by itself, through one queue
+  (`src/lib/publish-queue.ts`). Never call `publishCatalogOverlay` directly from
+  a component: overlapping publishes can put an older snapshot live.
+
 ## R9 — A retired column is nulled, guarded, and dated
 
 **Rule.** When a column stops being read, it gets all four in the same change:
