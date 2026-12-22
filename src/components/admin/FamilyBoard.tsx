@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 
@@ -7,17 +7,23 @@ import {
   updateFamily,
   updateVariant,
   reorderVariants,
+  setFamilyLandingPhoto,
   type FamilyBoard as Board,
   type FamilyMember,
 } from "@/lib/families-admin.functions";
 import { runAdminMutation } from "@/lib/admin/runAdminMutation";
-import { markPublishPending } from "@/lib/publish-pending";
+import { imageKey } from "@/lib/family-cover";
+import { fileToBase64 } from "@/lib/file-base64";
+import { uploadItemImage } from "@/lib/inventory-images.functions";
+import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
+import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
 
 /**
  * Writable family board.
  *
- * Replaces the read-only FamilyPanel. Three things staff can now change
- * without a script:
+ * Replaces the read-only FamilyPanel. What staff can change without a script:
+ *   - the landing photo: the one picture the collection's tile shows
  *   - the option axis name ("Size", "Finish") shown on the public switcher
  *   - each variant's label + its order inside the family
  *   - which photo represents each variant (pointer → AUTO fallback)
@@ -57,8 +63,11 @@ const chip = (active: boolean): React.CSSProperties => ({
 export function FamilyBoard({
   itemId,
   onOpenItem,
+  onLandingPhoto,
 }: {
   itemId: string;
+  /** A landing photo was saved; carries the piece it now belongs to. */
+  onLandingPhoto?: (changed: { itemId: string; images: string[] }) => void;
   /** Switch the open drawer to another member. Absent = button hidden. */
   onOpenItem?: (id: string) => void;
 }) {
@@ -66,6 +75,11 @@ export function FamilyBoard({
   const saveFamily = useServerFn(updateFamily);
   const saveVariant = useServerFn(updateVariant);
   const saveOrder = useServerFn(reorderVariants);
+  const saveLanding = useServerFn(setFamilyLandingPhoto);
+  const uploadPhoto = useServerFn(uploadItemImage);
+  const publish = useServerFn(publishCatalogOverlay);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [landingStep, setLandingStep] = useState<string | null>(null);
 
   const [board, setBoard] = useState<Board | null>(null);
   const [optionName, setOptionName] = useState("");
@@ -146,18 +160,92 @@ export function FamilyBoard({
     }
   }
 
-  async function setLead(rmsId: string | null) {
+  /** One step from "this photo" to "live on the tile": save, then publish. */
+  async function makeLanding(m: FamilyMember, url: string) {
     setBusy(true);
+    setLandingStep("Saving…");
     const r = await runAdminMutation(
-      () => saveFamily({ data: { familyId: family.id, leadRmsId: rmsId } }),
-      { surface: "family-lead", errorMessage: "Couldn't set the landing piece." },
+      () => saveLanding({ data: { familyId: family.id, itemId: m.id, url } }),
+      { surface: "family-landing-photo", errorMessage: "Couldn't change the landing photo." },
     );
-    setBusy(false);
-    if (r.ok) {
-      setBoard((b) => (b ? { ...b, family: { ...b.family, lead_rms_id: rmsId } } : b));
-      markPublishPending();
+    if (!r.ok) {
+      setBusy(false);
+      setLandingStep(null);
+      return;
     }
+    const { images, leadRmsId } = r.data as { images: string[]; leadRmsId: string };
+    setBoard((b) =>
+      b
+        ? {
+            ...b,
+            landingUrl: url,
+            family: { ...b.family, lead_rms_id: leadRmsId },
+            members: b.members.map((x) => (x.id === m.id ? { ...x, images } : x)),
+          }
+        : b,
+    );
+    markPublishPending();
+    setLandingStep("Putting it on the site…");
+    try {
+      await publish();
+      invalidateCollectionCatalog();
+      clearPublishPending();
+      toast.success("New landing photo is live on the site");
+    } catch {
+      toast.message("Photo saved. Click Publish at the top to put it on the site.");
+    }
+    setBusy(false);
+    setLandingStep(null);
+    onLandingPhoto?.({ itemId: m.id, images });
   }
+
+  async function uploadLanding(file: File) {
+    const target = members.find((m) => m.rms_id === family.lead_rms_id) ?? members[0];
+    if (!target) return;
+    if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) {
+      toast.error("That file type won't work. Use a JPG or PNG.");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast.error("That photo is over 10MB. Export a smaller copy and try again.");
+      return;
+    }
+    setBusy(true);
+    setLandingStep("Uploading…");
+    const r = await runAdminMutation(
+      async () =>
+        uploadPhoto({
+          data: {
+            id: target.id,
+            rmsId: target.rms_id,
+            filename: file.name,
+            contentType: file.type as "image/jpeg" | "image/png" | "image/webp" | "image/avif",
+            base64: await fileToBase64(file),
+          },
+        }),
+      { surface: "family-landing-upload", errorMessage: "Couldn't upload that photo." },
+    );
+    if (!r.ok) {
+      setBusy(false);
+      setLandingStep(null);
+      return;
+    }
+    await makeLanding(target, (r.data as { url: string }).url);
+  }
+
+  // Every photo in the collection once, whichever piece it sits on.
+  const seenPhotos = new Set<string>();
+  const choices = members.flatMap((m) =>
+    m.images
+      .filter((url) => {
+        const k = imageKey(url);
+        if (seenPhotos.has(k)) return false;
+        seenPhotos.add(k);
+        return true;
+      })
+      .map((url) => ({ m, url })),
+  );
+  const landingKey = board.landingUrl ? imageKey(board.landingUrl) : null;
 
   async function commitLabel(m: FamilyMember, value: string) {
     if ((m.variant_label ?? "") === value.trim()) return;
@@ -238,6 +326,94 @@ export function FamilyBoard({
         .
       </p>
 
+      <div
+        data-testid="family-landing-photo"
+        style={{
+          display: "flex",
+          gap: 16,
+          padding: 14,
+          margin: "0 0 16px",
+          background: "#fff",
+          border: "1px solid rgba(26,26,26,0.18)",
+        }}
+      >
+        <div style={{ width: 150, height: 120, flexShrink: 0 }}>
+          {board.landingUrl ? (
+            <img
+              src={board.landingUrl}
+              alt={`Landing photo for ${family.title}`}
+              style={{ width: "100%", height: "100%", objectFit: "contain" }}
+            />
+          ) : null}
+        </div>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <p style={{ fontSize: 14, color: "#1a1a1a", margin: 0 }}>Landing photo</p>
+          <p style={{ fontSize: 12, color: "rgba(26,26,26,0.7)", margin: "3px 0 10px" }}>
+            {landingStep ??
+              "What customers see for this collection. Upload one or click one below."}
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+            style={{
+              fontSize: 12,
+              padding: "8px 14px",
+              border: "1px solid #1a1a1a",
+              background: "#1a1a1a",
+              color: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            Upload new photo
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/avif"
+            style={{ display: "none" }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = "";
+              if (f) void uploadLanding(f);
+            }}
+          />
+          {choices.length > 0 && (
+            <div style={{ display: "flex", gap: 6, marginTop: 12, flexWrap: "wrap" }}>
+              {choices.map(({ m, url }) => {
+                const active = imageKey(url) === landingKey;
+                return (
+                  <button
+                    key={url}
+                    type="button"
+                    disabled={busy || active}
+                    aria-pressed={active}
+                    aria-label={`Use this ${m.title} photo as the landing photo`}
+                    title={active ? "This is the landing photo" : "Use as the landing photo"}
+                    onClick={() => void makeLanding(m, url)}
+                    style={{
+                      width: 60,
+                      height: 60,
+                      padding: 2,
+                      border: active ? "2px solid #1a1a1a" : "1px solid rgba(26,26,26,0.15)",
+                      background: "#fff",
+                      cursor: active ? "default" : "pointer",
+                    }}
+                  >
+                    <img
+                      src={url}
+                      alt=""
+                      loading="lazy"
+                      style={{ width: "100%", height: "100%", objectFit: "contain" }}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div style={{ marginBottom: 14 }}>
         <label style={label} htmlFor="family-option-name">
           Option name — the word above the choices
@@ -300,7 +476,8 @@ export function FamilyBoard({
                 <button
                   type="button"
                   style={chip(isLead)}
-                  onClick={() => void setLead(isLead ? null : m.rms_id)}
+                  disabled={busy || isLead || m.images.length === 0}
+                  onClick={() => void makeLanding(m, m.images[0]!)}
                 >
                   {isLead ? "Landing piece" : "Make landing"}
                 </button>
@@ -383,7 +560,8 @@ export function FamilyBoard({
       <p
         style={{ fontSize: 11, color: "rgba(26,26,26,0.55)", margin: "12px 0 0", lineHeight: 1.5 }}
       >
-        Changes here are saved right away, then go live on the next Publish.
+        The landing photo goes live by itself. Other changes here save right away and go live on the
+        next Publish.
       </p>
     </div>
   );

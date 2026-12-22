@@ -502,10 +502,6 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                         );
                       })}
                     </div>
-                    <p className="mt-3 text-xs leading-relaxed text-foreground/60">
-                      We confirm what&rsquo;s free for your date when you send the inquiry — nothing
-                      here is held until then.
-                    </p>
                   </div>
                 ) : (
                   (selected?.dimensions ?? product.dimensions) && (
@@ -555,22 +551,16 @@ function ProductDetailPage({ product }: { product: CollectionProduct }) {
                   {product.isCustomOrder ? (
                     <p className="text-sm leading-relaxed">Made to order</p>
                   ) : (
-                    <>
-                      <div className="flex items-center gap-2">
-                        {stockCount && (
-                          <span className="flex items-center gap-1" aria-hidden>
-                            {Array.from({ length: Math.min(stockCount, 12) }).map((_, i) => (
-                              <span key={i} className="h-1.5 w-1.5 rounded-full bg-foreground/70" />
-                            ))}
-                          </span>
-                        )}
-                        <span className="text-sm leading-relaxed">{stockLabel}</span>
-                      </div>
-                      <p className="mt-3 text-xs leading-relaxed text-foreground/60">
-                        We confirm what&rsquo;s free for your date when you send the inquiry —
-                        nothing here is held until then.
-                      </p>
-                    </>
+                    <div className="flex items-center gap-2">
+                      {stockCount && (
+                        <span className="flex items-center gap-1" aria-hidden>
+                          {Array.from({ length: Math.min(stockCount, 12) }).map((_, i) => (
+                            <span key={i} className="h-1.5 w-1.5 rounded-full bg-foreground/70" />
+                          ))}
+                        </span>
+                      )}
+                      <span className="text-sm leading-relaxed">{stockLabel}</span>
+                    </div>
                   )}
                 </div>
               )}

@@ -31,6 +31,8 @@ import {
   uploadItemImage,
 } from "@/lib/inventory-images.functions";
 import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { usesFramedCover } from "@/lib/cover-framed";
+import { fileToBase64 } from "@/lib/file-base64";
 import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
 import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
 
@@ -49,6 +51,8 @@ type Item = {
   cover_focal_y?: number | null;
   /** Baked derivative: when set, focal is not read by the public tile. */
   cover_framed_url?: string | null;
+  /** Site category (`tableware`…), which decides framed vs live covers. */
+  category?: string | null;
   /** Compare-and-swap token. Sent on every write so a second tab that saved
    *  first makes this tab's save fail loudly instead of clobbering it. */
   updated_at?: string | null;
@@ -282,14 +286,7 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
         // Per-file try: one bad upload must not discard the files that already
         // landed in storage. Anything that succeeded still gets attached below.
         try {
-          const buf = new Uint8Array(await file.arrayBuffer());
-          // chunked btoa to avoid call-stack overflow on large arrays
-          let bin = "";
-          const chunk = 0x8000;
-          for (let i = 0; i < buf.length; i += chunk) {
-            bin += String.fromCharCode(...buf.subarray(i, i + chunk));
-          }
-          const base64 = btoa(bin);
+          const base64 = await fileToBase64(file);
           const res = await uploadFn({
             data: {
               id: item.id,
@@ -321,9 +318,10 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
     (async () => {
       const { data } = await supabase
         .from("inventory_items")
-        .select("images, card_background_url")
+        .select("images, card_background_url, updated_at")
         .eq("id", item.id)
         .single();
+      if (data?.updated_at) expectedUpdatedAtRef.current = data.updated_at as string;
       if (data?.images) {
         setUrls(data.images as string[]);
         lastSavedRef.current = data.images as string[];
@@ -449,7 +447,9 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
               coverUrl={urls[0]}
               initialX={item.cover_focal_x ?? null}
               initialY={item.cover_focal_y ?? null}
-              coverFramedUrl={item.cover_framed_url ?? null}
+              coverFramedUrl={
+                usesFramedCover(item.category ?? null) ? (item.cover_framed_url ?? null) : null
+              }
               categorySlug={item.category_slug ?? null}
               dimensions={item.dimensions ?? null}
             />

@@ -12,6 +12,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireStaffOrAdmin } from "@/integrations/supabase/admin-middleware";
+import { isFramedCoverStale } from "@/lib/cover-framed";
 
 export type FamilyMember = {
   id: string;
@@ -32,6 +33,8 @@ export type FamilyBoard = {
     lead_rms_id: string | null;
   };
   members: FamilyMember[];
+  /** The photo customers see on this collection's tile right now. */
+  landingUrl: string | null;
 };
 
 async function admin() {
@@ -72,16 +75,28 @@ export const getFamilyForItem = createServerFn({ method: "POST" })
         .select("id, title, slug, option_name, lead_rms_id")
         .eq("id", familyId)
         .maybeSingle(),
-      db.from("inventory_items").select(MEMBER_COLS).eq("family_id", familyId),
+      db
+        .from("inventory_items")
+        .select(`${MEMBER_COLS}, cover_framed_meta`)
+        .eq("family_id", familyId),
     ]);
     if (fErr) throw new Response(fErr.message, { status: 500 });
     if (mErr) throw new Response(mErr.message, { status: 500 });
     if (!fam) return null;
 
+    const rows = (members ?? []) as unknown as Array<
+      FamilyMember & { cover_framed_meta?: { srcUrl?: string } | null }
+    >;
+    const lead = rows.find((m) => m.rms_id && m.rms_id === fam.lead_rms_id);
+    const framedSrc = isFramedCoverStale(lead?.cover_framed_meta, lead?.images)
+      ? null
+      : lead?.cover_framed_meta?.srcUrl;
+
     return {
+      landingUrl: framedSrc ?? lead?.images?.[0] ?? null,
       family: fam as FamilyBoard["family"],
       members: sortMembers(
-        ((members ?? []) as unknown as FamilyMember[]).map((m) => ({
+        rows.map(({ cover_framed_meta: _meta, ...m }) => ({
           ...m,
           images: Array.isArray(m.images) ? m.images : [],
         })),
@@ -190,4 +205,83 @@ export const reorderVariants = createServerFn({ method: "POST" })
       if (error) throw new Response(error.message, { status: 500 });
     }
     return { ok: true, count: data.itemIds.length };
+  });
+
+/**
+ * Set the collection's landing photo in one step: the photo goes first on the
+ * piece that owns it, and that piece becomes the landing piece. The photo is
+ * either already on one of the family's pieces, or was just uploaded for
+ * `itemId` through uploadItemImage.
+ */
+export const setFamilyLandingPhoto = createServerFn({ method: "POST" })
+  .middleware([requireStaffOrAdmin])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        familyId: z.string().uuid(),
+        itemId: z.string().uuid(),
+        url: z.string().url().max(2000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    const db = await admin();
+    const { data: item, error: rErr } = await db
+      .from("inventory_items")
+      .select("id, rms_id, images, images_archive, updated_at")
+      .eq("id", data.itemId)
+      .eq("family_id", data.familyId)
+      .maybeSingle();
+    if (rErr) throw new Response(rErr.message, { status: 500 });
+    if (!item?.rms_id) {
+      throw new Response("That piece is not in this collection.", { status: 400 });
+    }
+
+    const current = (item.images ?? []) as string[];
+    if (!current.includes(data.url) && !data.url.includes(`/squarespace-mirror/inventory/`)) {
+      throw new Response("That photo is not on this piece.", { status: 400 });
+    }
+    const images = [data.url, ...current.filter((u) => u !== data.url)];
+
+    if (current[0] !== data.url) {
+      const archive = Array.isArray(item.images_archive) ? (item.images_archive as unknown[]) : [];
+      const { data: updated, error } = await db
+        .from("inventory_items")
+        .update({
+          images,
+          images_archive: [...archive, { at: new Date().toISOString(), images: current }].slice(
+            -20,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          ) as any,
+          // Composed from the previous cover, so it has to go with it.
+          cover_framed_url: null,
+          cover_framed_meta: null,
+        })
+        .eq("id", item.id)
+        .eq("updated_at", item.updated_at)
+        .select("id");
+      if (error) throw new Response(error.message, { status: 500 });
+      if (!updated?.length) {
+        throw new Response("Someone else just edited this piece. Refresh and try again.", {
+          status: 409,
+        });
+      }
+      const { audit } = await import("@/server/_audit.server");
+      await audit({
+        actorId: context.userId,
+        entity: "inventory_items",
+        entityId: item.id,
+        action: "update_images",
+        before: { images: current },
+        after: { images },
+      });
+    }
+
+    const { error: fErr } = await db
+      .from("product_families")
+      .update({ lead_rms_id: item.rms_id, updated_at: new Date().toISOString() })
+      .eq("id", data.familyId);
+    if (fErr) throw new Response(fErr.message, { status: 500 });
+
+    return { ok: true, leadRmsId: item.rms_id, images };
   });
