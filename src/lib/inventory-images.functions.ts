@@ -15,6 +15,7 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireStaffOrAdmin } from "@/integrations/supabase/admin-middleware";
 import { audit } from "@/server/_audit.server";
+import { legacyCategoryFor } from "@/lib/taxonomy-legacy";
 import { staleError, STALE_MESSAGE } from "@/lib/stale.server";
 
 const urlSchema = z.string().url().max(2000);
@@ -308,7 +309,8 @@ const declaredSlug = z
 const createItemInput = z
   .object({
     title: z.string().trim().min(1).max(200),
-    category: z.enum(CATEGORY_SLUGS),
+    /** Old column. Derived from the declared pair unless given. */
+    category: z.enum(CATEGORY_SLUGS).optional(),
     quantity: z.number().int().min(0).max(9999).nullable().optional(),
     quantityLabel: z.string().trim().max(50).nullable().optional(),
     description: z.string().trim().max(4000).nullable().optional(),
@@ -376,6 +378,10 @@ export const createInventoryItem = createServerFn({ method: "POST" })
       }
     }
 
+    // Unfiled pieces get the neutral bucket; filing them later corrects it.
+    const old = deferred ? null : legacyCategoryFor(data.collectionSlug, data.categorySlug);
+    const category = data.category ?? old?.category ?? "styling";
+
     const review = deferred
       ? { confidence: "low", source: "human-deferred", reviewed: false, needs_owner: false }
       : {
@@ -393,13 +399,13 @@ export const createInventoryItem = createServerFn({ method: "POST" })
         rms_id: rmsId,
         title: data.title,
         slug,
-        category: data.category,
+        category,
         status: "available",
         quantity: data.quantity ?? null,
         quantity_label: data.quantityLabel ?? null,
         description: data.description ?? null,
         dimensions_raw: data.dimensionsRaw ?? null,
-        subcategory_slug: data.subcategorySlug || null,
+        subcategory_slug: data.subcategorySlug || old?.subcategory || null,
         collection_slug: deferred ? null : data.collectionSlug!,
         category_slug: deferred ? null : data.categorySlug!,
         taxonomy_review: review,

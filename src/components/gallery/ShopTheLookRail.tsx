@@ -1,10 +1,10 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Check, Plus } from "lucide-react";
 import { withCdnWidth } from "@/lib/image-url";
 import catalog from "@/data/inventory/current_catalog.json";
 import { usePublishQuickViewCatalog } from "@/components/collection/quick-view-context";
-import type { CollectionProduct } from "@/lib/phase3-catalog";
+import { getCollectionCatalog, type CollectionProduct } from "@/lib/phase3-catalog";
 import { useInquiry } from "@/hooks/use-inquiry";
 import { useQuickView } from "@/hooks/use-quick-view";
 
@@ -26,9 +26,25 @@ interface ShopTheLookRailProps {
 export function ShopTheLookRail({ slugs }: ShopTheLookRailProps) {
   const { has, toggle } = useInquiry();
   const { open: openQuickView } = useQuickView();
+  // The baked import paints instantly; the published catalog then replaces it
+  // so the rail shows the same photos and names as the collection.
+  const [bySlug, setBySlug] = useState(BY_SLUG);
+  useEffect(() => {
+    let alive = true;
+    getCollectionCatalog()
+      .then(({ products }) => {
+        if (alive) setBySlug(new Map(products.map((p) => [p.slug, p as CatalogProduct])));
+      })
+      .catch(() => {
+        /* the baked rail is already on screen */
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const items = useMemo(
-    () => slugs.map((s) => BY_SLUG.get(s)).filter(Boolean) as CatalogProduct[],
-    [slugs],
+    () => slugs.map((s) => bySlug.get(s)).filter(Boolean) as CatalogProduct[],
+    [slugs, bySlug],
   );
   // Publish the rail so Quick View can resolve a tile's slug and walk the
   // rail with prev/next. A gallery tile peeks — it never leaves the story.

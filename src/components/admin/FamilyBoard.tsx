@@ -15,9 +15,8 @@ import { runAdminMutation } from "@/lib/admin/runAdminMutation";
 import { imageKey } from "@/lib/family-cover";
 import { fileToBase64 } from "@/lib/file-base64";
 import { uploadItemImage } from "@/lib/inventory-images.functions";
-import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
 import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
-import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
+import { publishNow, publishSoon } from "@/lib/publish-queue";
 
 /**
  * Writable family board.
@@ -155,7 +154,7 @@ export function FamilyBoard({
       setBoard((b) =>
         b ? { ...b, family: { ...b.family, option_name: optionName.trim() || null } } : b,
       );
-      markPublishPending();
+      publishSoon(publish);
       toast.success("Option name saved");
     }
   }
@@ -184,12 +183,9 @@ export function FamilyBoard({
           }
         : b,
     );
-    markPublishPending();
     setLandingStep("Putting it on the site…");
     try {
-      await publish();
-      invalidateCollectionCatalog();
-      clearPublishPending();
+      await publishNow(publish);
       toast.success("New landing photo is live on the site");
     } catch {
       toast.message("Photo saved. Click Publish at the top to put it on the site.");
@@ -257,7 +253,7 @@ export function FamilyBoard({
     setBusy(false);
     if (r.ok) {
       patchMember(r.data as FamilyMember);
-      markPublishPending();
+      publishSoon(publish);
     }
   }
 
@@ -270,7 +266,7 @@ export function FamilyBoard({
     setBusy(false);
     if (r.ok) {
       patchMember(r.data as FamilyMember);
-      markPublishPending();
+      publishSoon(publish);
       toast.success(url ? "Photo pinned to this variant" : "Back to automatic photo");
     }
   }
@@ -289,7 +285,7 @@ export function FamilyBoard({
       { surface: "variant-order", errorMessage: "Couldn't save the variant order." },
     );
     setBusy(false);
-    if (r.ok) markPublishPending();
+    if (r.ok) publishSoon(publish);
   }
 
   return (

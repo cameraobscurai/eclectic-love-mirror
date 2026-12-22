@@ -11,6 +11,9 @@ import {
   getMyRole,
   deleteProduct,
 } from "@/lib/products-admin.functions";
+import { activeFramedCover } from "@/lib/cover-framed";
+import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { publishSoon } from "@/lib/publish-queue";
 import { listTaxonomyTree, assignTaxonomy } from "@/lib/taxonomy-admin.functions";
 
 /** Reference tree — the 10 collections / 33 categories, cached hard. */
@@ -42,6 +45,21 @@ type ProductRow = Record<string, unknown> & {
   card_background_url?: string | null;
 };
 
+/** Mirror what the server does on a photo save: a new first photo retires the
+ *  framed picture of the old one. */
+function withPhotos(
+  row: ProductRow,
+  next: { images: string[]; card_background_url: string | null },
+): ProductRow {
+  const sameCover = next.images[0] === row.images?.[0];
+  return {
+    ...row,
+    images: next.images,
+    card_background_url: next.card_background_url,
+    ...(sameCover ? {} : { cover_framed_url: null, cover_framed_meta: null }),
+  };
+}
+
 export function InventoryEditDrawer({
   id,
   onClose,
@@ -66,6 +84,7 @@ export function InventoryEditDrawer({
   const roleFn = useServerFn(getMyRole);
   const del = useServerFn(deleteProduct);
   const assign = useServerFn(assignTaxonomy);
+  const publish = useServerFn(publishCatalogOverlay);
   const { data: tree } = useTaxonomyTree();
 
   const [row, setRow] = useState<ProductRow | null>(seed ?? null);
@@ -136,7 +155,6 @@ export function InventoryEditDrawer({
         recentChanges={audit as never}
         categoryPriceStats={{}}
         liveUrl={liveUrl}
-        sketch={null}
         onClose={onClose}
         onOpenItem={onOpenItem}
         onOpenPhotos={() => setPhotoEditor(true)}
@@ -151,17 +169,14 @@ export function InventoryEditDrawer({
             alert(msg);
             return;
           }
+          publishSoon(publish);
           onSaved();
           onClose();
         }}
         onPhotosSaved={(next: { images: string[]; card_background_url: string | null }) => {
           // Keep the drawer's preview + readiness checklist in step with the
           // photo editor instead of waiting for a close/reopen.
-          setRow((prev) =>
-            prev
-              ? { ...prev, images: next.images, card_background_url: next.card_background_url }
-              : prev,
-          );
+          setRow((prev) => (prev ? withPhotos(prev, next) : prev));
           onSaved();
         }}
         onSave={async (patch: Record<string, unknown>) => {
@@ -178,6 +193,7 @@ export function InventoryEditDrawer({
           if (Object.keys(rest).length > 0) {
             await upd({ data: { id, patch: rest } });
           }
+          publishSoon(publish);
           const fresh = await get({ data: { id } });
           setRow(fresh as ProductRow);
           onSaved();
@@ -198,17 +214,13 @@ export function InventoryEditDrawer({
             dimensions: (row.dimensions_raw as string | null) ?? null,
             cover_focal_x: (row.cover_focal_x as number | null) ?? null,
             cover_focal_y: (row.cover_focal_y as number | null) ?? null,
-            cover_framed_url: (row.cover_framed_url as string | null) ?? null,
+            cover_framed_url: activeFramedCover(row),
             category: (row.category as string | null) ?? null,
             updated_at: (row.updated_at as string | null) ?? null,
           }}
           onClose={() => setPhotoEditor(false)}
           onSaved={(next) => {
-            setRow((prev) =>
-              prev
-                ? { ...prev, images: next.images, card_background_url: next.card_background_url }
-                : prev,
-            );
+            setRow((prev) => (prev ? withPhotos(prev, next) : prev));
             onSaved();
           }}
         />

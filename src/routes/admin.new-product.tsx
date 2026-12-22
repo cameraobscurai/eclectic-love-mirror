@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { ADMIN_CATEGORIES, subcategoryOptions } from "@/lib/admin-categories";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { Loader2 } from "lucide-react";
 import { requireAdminOrRedirect } from "@/lib/admin-guard";
-import { listTaxonomyTree } from "@/lib/taxonomy-admin.functions";
+import { assignTaxonomy, listTaxonomyTree } from "@/lib/taxonomy-admin.functions";
+import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { publishSoon } from "@/lib/publish-queue";
 import {
   createInventoryItem,
   updateInventoryItemMeta,
@@ -15,13 +16,11 @@ import {
 // ---------------------------------------------------------------------------
 // /admin/new-product — single-page manual product entry.
 //
-// Owner fills metadata + drops photos in one view, hits "Publish" or "Save
-// draft" at the bottom. The DB row is created on first save (any button)
+// Owner fills metadata + drops photos in one view, then puts it on the site or
+// saves it hidden. The DB row is created on first save (any button)
 // using createInventoryItem, then images upload directly to it. Subsequent
 // saves patch metadata via updateInventoryItemMeta.
 // ---------------------------------------------------------------------------
-
-const CATEGORIES = ADMIN_CATEGORIES;
 
 export const Route = createFileRoute("/admin/new-product")({
   beforeLoad: ({ location }) => requireAdminOrRedirect(location.href),
@@ -39,10 +38,10 @@ function NewProductPage() {
   const updateMeta = useServerFn(updateInventoryItemMeta);
   const uploadFn = useServerFn(uploadItemImage);
   const updateImagesFn = useServerFn(updateItemImages);
+  const assignFn = useServerFn(assignTaxonomy);
+  const publish = useServerFn(publishCatalogOverlay);
 
   const [title, setTitle] = useState("");
-  const [category, setCategory] = useState(CATEGORIES[0].slug);
-  const [subcategory, setSubcategory] = useState("");
   const [quantity, setQuantity] = useState("");
   const [quantityLabel, setQuantityLabel] = useState("");
   const [dimensions, setDimensions] = useState("");
@@ -91,8 +90,6 @@ function NewProductPage() {
         data: {
           id: draft.id,
           title: titleTrim,
-          category: category as "seating",
-          subcategorySlug: subcategory || null,
           quantity: quantityValue,
           quantityLabel: quantityLabelValue,
           description: descriptionValue,
@@ -100,13 +97,17 @@ function NewProductPage() {
           publicReady,
         },
       });
+      // The row is created on the first photo; the place may change after.
+      if (!deferTaxonomy) {
+        await assignFn({
+          data: { ids: [draft.id], collection_slug: collectionSlug, category_slug: categorySlug },
+        });
+      }
       return draft;
     }
     const res = await create({
       data: {
         title: titleTrim,
-        category: category as "seating",
-        subcategorySlug: subcategory || null,
         quantity: quantityValue,
         quantityLabel: quantityLabelValue,
         description: descriptionValue,
@@ -207,10 +208,15 @@ function NewProductPage() {
       setErr("Title is required.");
       return;
     }
+    if (publicReady && images.length === 0) {
+      setErr("Add at least one photo first. A piece without a photo doesn't show on the site.");
+      return;
+    }
     setErr(null);
     setBusy(publicReady ? "publish" : "draft");
     try {
       const row = await ensureRow(publicReady);
+      if (publicReady) publishSoon(publish);
       // Land in the full editor for the piece just created — dropping the user
       // on /admin/photos made new items feel like they vanished.
       router.navigate({
@@ -234,7 +240,7 @@ function NewProductPage() {
     <div className="max-w-3xl mx-auto px-6 py-8">
       <h1 className="font-display text-2xl text-charcoal">New product</h1>
       <p className="mt-2 text-[12px] text-charcoal/65">
-        Fill in the details, drop photos, then publish.
+        Name it, say where it lives, add photos, save. You can change all of it later.
       </p>
 
       <div className="mt-8 space-y-6">
@@ -249,39 +255,7 @@ function NewProductPage() {
           />
         </Field>
 
-        <Field label="Category">
-          <select
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-              setSubcategory("");
-            }}
-            className="w-full border border-charcoal/25 px-3 py-2 text-sm bg-white focus:outline-none focus:border-charcoal"
-          >
-            {CATEGORIES.map((c) => (
-              <option key={c.slug} value={c.slug}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="Subcategory (optional)">
-          <select
-            value={subcategory}
-            onChange={(e) => setSubcategory(e.target.value)}
-            className="w-full border border-charcoal/25 px-3 py-2 text-sm bg-white focus:outline-none focus:border-charcoal"
-          >
-            <option value="">— Let the site decide —</option>
-            {subcategoryOptions(category, subcategory).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        {/* Declared taxonomy — required, with an explicit deferral. */}
+        {/* Asked once. The old category column is filled in from this. */}
         <div className="border border-charcoal/15 p-4 space-y-4">
           <p className="text-[10px] uppercase tracking-[0.22em] text-charcoal/55">
             Where it lives {deferTaxonomy ? "(deferred)" : "(required)"}
@@ -459,7 +433,7 @@ function NewProductPage() {
             className="inline-flex items-center gap-2 bg-charcoal text-cream px-5 py-2.5 text-[11px] uppercase tracking-[0.22em] disabled:opacity-40"
           >
             {busy === "publish" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            {busy === "publish" ? "Saving…" : "Save & mark ready"}
+            {busy === "publish" ? "Saving…" : "Save & put on site"}
           </button>
           <button
             type="button"
@@ -468,7 +442,7 @@ function NewProductPage() {
             className="inline-flex items-center gap-2 border border-charcoal/30 px-5 py-2.5 text-[11px] uppercase tracking-[0.22em] hover:bg-charcoal/5 disabled:opacity-40"
           >
             {busy === "draft" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-            Save as draft
+            Save hidden
           </button>
           <button
             type="button"
@@ -494,8 +468,7 @@ function NewProductPage() {
         </div>
 
         <p className="text-[10px] uppercase tracking-[0.18em] text-charcoal/55">
-          Last step: press <span className="text-charcoal">Publish</span> in the top bar to push it
-          to the live site.
+          “Put on site” goes live in a few seconds. “Hidden” keeps it in the admin only.
         </p>
       </div>
     </div>
@@ -565,7 +538,9 @@ function UploadDrop({
         className="hidden"
         onChange={(e) => {
           if (e.target.files?.length) {
-            onFiles(e.target.files);
+            // Copy first: clearing the input empties the live FileList, and the
+            // upload only reads it after the row is saved. Chosen photos vanished.
+            onFiles(Array.from(e.target.files));
             e.target.value = "";
           }
         }}

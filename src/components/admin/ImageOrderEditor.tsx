@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useServerFn } from "@tanstack/react-start";
 import { isStaleError } from "@/lib/app-error";
 import {
@@ -33,8 +34,7 @@ import {
 import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
 import { usesFramedCover } from "@/lib/cover-framed";
 import { fileToBase64 } from "@/lib/file-base64";
-import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
-import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
+import { publishSoon } from "@/lib/publish-queue";
 
 type Item = {
   id: string;
@@ -81,11 +81,13 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
   const [publishState, setPublishState] = useState<"idle" | "publishing" | "live">("idle");
 
   const lastSavedRef = useRef<string[]>(item.images ?? []);
+  const openedWithRef = useRef<string | undefined>(item.images?.[0]);
   // Rolls forward on every successful write; the server returns the row's new
   // updated_at so the next save carries a fresh expectation.
   const expectedUpdatedAtRef = useRef<string | null>(item.updated_at ?? null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const publishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The order waiting on saveTimer, so closing the drawer can still save it.
+  const pendingRef = useRef<string[] | null>(null);
 
   const update = useServerFn(updateItemImages);
   const publish = useServerFn(publishCatalogOverlay);
@@ -97,30 +99,15 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  // The public collection reads a PUBLISHED snapshot, not the database. A
-  // saved reorder is invisible on the site until that snapshot is rebuilt —
-  // which is why "it saves but nothing changes on the front end". Photo edits
-  // are low-risk and staff-visible, so publish them automatically shortly
-  // after the last change instead of relying on someone remembering the
-  // Publish button.
+  // The public collection reads a PUBLISHED snapshot, not the database, so a
+  // saved photo is invisible until one is written. The queue does that.
   const schedulePublish = useCallback(() => {
-    markPublishPending();
-    if (publishTimer.current) clearTimeout(publishTimer.current);
-    publishTimer.current = setTimeout(() => {
-      publishTimer.current = null;
-      setPublishState("publishing");
-      void publish()
-        .then(() => {
-          invalidateCollectionCatalog();
-          clearPublishPending();
-          setPublishState("live");
-          setTimeout(() => setPublishState((s) => (s === "live" ? "idle" : s)), 4000);
-        })
-        .catch(() => {
-          // Non-fatal: the edit is saved. The header Publish button stays lit.
-          setPublishState("idle");
-        });
-    }, 1500);
+    publishSoon(publish, (s) => {
+      setPublishState(s === "failed" ? "idle" : s);
+      if (s === "live") {
+        setTimeout(() => setPublishState((x) => (x === "live" ? "idle" : x)), 4000);
+      }
+    });
   }, [publish]);
 
   const flushSave = useCallback(
@@ -129,6 +116,7 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
         clearTimeout(saveTimer.current);
         saveTimer.current = null;
       }
+      pendingRef.current = null;
       setSaveState("saving");
       try {
         const res = await update({
@@ -179,6 +167,7 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
   const scheduleSave = useCallback(
     (next: string[]) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      pendingRef.current = next;
       saveTimer.current = setTimeout(() => {
         void flushSave(next)
           .then(() => {
@@ -204,9 +193,14 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
     onClose();
   }, [flushSave, urls, onClose]);
 
+  // Closing the drawer inside the 400 ms debounce used to throw the change
+  // away. Embedded mode has no close handler of its own, so save on unmount.
+  const flushRef = useRef(flushSave);
+  flushRef.current = flushSave;
   useEffect(() => {
     return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+      if (pendingRef.current) void flushRef.current(pendingRef.current).catch(() => {});
+      else if (saveTimer.current) clearTimeout(saveTimer.current);
     };
   }, []);
 
@@ -447,8 +441,12 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
               coverUrl={urls[0]}
               initialX={item.cover_focal_x ?? null}
               initialY={item.cover_focal_y ?? null}
+              // The framed cover is a picture of the photo it was made from. After
+              // the first photo changes, previewing it would show the old one.
               coverFramedUrl={
-                usesFramedCover(item.category ?? null) ? (item.cover_framed_url ?? null) : null
+                usesFramedCover(item.category ?? null) && urls[0] === openedWithRef.current
+                  ? (item.cover_framed_url ?? null)
+                  : null
               }
               categorySlug={item.category_slug ?? null}
               dimensions={item.dimensions ?? null}
@@ -476,13 +474,21 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
                   ))}
                 </div>
               </SortableContext>
-              <DragOverlay>
-                {activeUrl && (
-                  <div className="aspect-square w-full max-w-[180px] border-2 border-emerald-500 shadow-lg">
-                    <img src={activeUrl} alt="" className="h-full w-full object-cover" />
-                  </div>
+              {/* Portalled to <body>. Inside the drawer, whose slide-in leaves a
+                  transform behind, "fixed" is measured from the drawer: the
+                  dragged photo sat 500px right of the pointer and always
+                  dropped back where it started. */}
+              {typeof document !== "undefined" &&
+                createPortal(
+                  <DragOverlay zIndex={100}>
+                    {activeUrl && (
+                      <div className="aspect-square w-full max-w-[180px] border-2 border-emerald-500 shadow-lg">
+                        <img src={activeUrl} alt="" className="h-full w-full object-cover" />
+                      </div>
+                    )}
+                  </DragOverlay>,
+                  document.body,
                 )}
-              </DragOverlay>
             </DndContext>
           </div>
         )}
@@ -490,7 +496,7 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
 
       {/* Footer */}
       <div className="border-t border-neutral-200 px-5 py-3 flex items-center justify-between">
-        <label className="inline-flex items-center gap-2 text-xs uppercase tracking-widest cursor-pointer border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50">
+        <label className="inline-flex items-center gap-2 text-xs uppercase tracking-widest cursor-pointer whitespace-nowrap border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50">
           {uploading ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
           ) : (
@@ -511,7 +517,7 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
           />
         </label>
         <p className="text-[10px] uppercase tracking-widest text-neutral-500">
-          First image is the cover · Drag to reorder · Autosaves
+          First photo is the cover · Drag to move
         </p>
       </div>
     </div>

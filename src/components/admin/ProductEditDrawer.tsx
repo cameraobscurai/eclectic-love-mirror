@@ -92,11 +92,13 @@
 /* ONE VOCABULARY: Collection → Category, from the declared taxonomy tables.
    The old admin-categories / PARENT_SUBS pair is deliberately not imported. */
 
-import { markPublishPending } from "@/lib/publish-pending";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ImageOrderEditor } from "./ImageOrderEditor";
 import { FamilyBoard } from "./FamilyBoard";
+import { activeFramedCover } from "@/lib/cover-framed";
+import { NormalizedProductImage } from "@/components/collection/NormalizedProductImage";
+import { resolveProductFit } from "@/components/collection/productFit";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 
 /* ═════════════ TOKENS (src/styles.css + glass.ts) ═════════════ */
@@ -719,7 +721,7 @@ function SpecRow({ label, value }) {
   );
 }
 
-function PreviewTile({ values, product, sketch }) {
+function PreviewTile({ values, product }) {
   const hidden = !values.public_ready;
   const qty =
     values.quantity !== "" && values.quantity != null
@@ -746,17 +748,19 @@ function PreviewTile({ values, product, sketch }) {
           }}
         >
           {(product?.images?.length ?? 0) > 0 ? (
-            <div
-              style={{
-                position: "absolute",
-                left: "50%",
-                bottom: "8%",
-                transform: "translateX(-50%)",
-                width: "72%",
-              }}
-            >
-              {sketch}
-            </div>
+            // Same component and fit rule as the public tile.
+            <NormalizedProductImage
+              key={product.images[0]}
+              src={activeFramedCover(product) ?? product.images[0]}
+              frameAspect={5 / 4}
+              fit={resolveProductFit({
+                categorySlug: product.category ?? null,
+                dimensions: product.dimensions_raw ?? null,
+              })}
+              eager
+              alt=""
+              className="absolute inset-0 h-full w-full object-contain"
+            />
           ) : (
             <div
               style={{
@@ -1059,7 +1063,6 @@ export function ProductEditDrawer({
   onClose,
   onOpenPhotos,
   liveUrl,
-  sketch,
   onPhotosSaved,
   onDelete,
   focus,
@@ -1197,7 +1200,6 @@ export function ProductEditDrawer({
       setSavedAt(Date.now());
       setConfirmDiscard(false);
       toast.success("Saved");
-      markPublishPending();
     } catch (err) {
       // Never fail silently — a save that didn't land must be visible.
       const msg = err instanceof Error ? err.message : String(err ?? "Save failed");
@@ -1258,7 +1260,7 @@ export function ProductEditDrawer({
             color: "rgba(26,26,26,0.55)",
           }}
         >
-          This piece leaves the public collection at the next site publish. Nothing is deleted.
+          This piece leaves the public site when you save. Nothing is deleted.
         </p>
       );
     }
@@ -1531,7 +1533,7 @@ export function ProductEditDrawer({
                           cover_focal_x: (product.cover_focal_x as number | null) ?? null,
                           cover_focal_y: (product.cover_focal_y as number | null) ?? null,
                           updated_at: (product.updated_at as string | null) ?? null,
-                          cover_framed_url: (product.cover_framed_url as string | null) ?? null,
+                          cover_framed_url: activeFramedCover(product),
                           category: (product.category as string | null) ?? null,
                         }}
                         onClose={() => {
@@ -1639,7 +1641,7 @@ export function ProductEditDrawer({
               <p style={{ ...micro(9, T.trackUltra, "rgba(26,26,26,0.4)"), marginBottom: 12 }}>
                 As clients will see it
               </p>
-              <PreviewTile values={draft.values} product={product} sketch={sketch} />
+              <PreviewTile values={draft.values} product={product} />
               <ReadinessCard readiness={readiness} isDraftStatus={isDraftStatus} />
             </div>
           </div>
@@ -1705,7 +1707,7 @@ export function ProductEditDrawer({
                   : draft.dirtyCount > 0
                     ? `${draft.dirtyCount} unsaved change${draft.dirtyCount === 1 ? "" : "s"}`
                     : savedAt
-                      ? "Saved — goes live with the next site publish"
+                      ? "Saved — the site updates in a few seconds"
                       : "No changes yet"}
               </span>
               <div className="flex items-center gap-2">

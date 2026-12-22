@@ -15,6 +15,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireStaffOrAdmin } from "@/integrations/supabase/admin-middleware";
+import { legacyCategoryFor } from "@/lib/taxonomy-legacy";
 import { audit } from "@/server/_audit.server";
 import { isTestArtifact } from "@/lib/test-artifact";
 
@@ -152,6 +153,19 @@ export const assignTaxonomy = createServerFn({ method: "POST" })
       })
       .in("id", data.ids);
     if (error) throw error;
+
+    // Pieces typed in here (not from RMS, which owns its own fields, R6) carry
+    // an old `category` that was derived from the pair. Keep the two in step or
+    // the tile is sized as the thing it used to be.
+    const old = legacyCategoryFor(data.collection_slug, data.category_slug);
+    if (old) {
+      const { error: oldErr } = await supabaseAdmin
+        .from("inventory_items")
+        .update({ category: old.category, subcategory_slug: old.subcategory })
+        .in("id", data.ids)
+        .like("rms_id", "MANUAL-%");
+      if (oldErr) throw oldErr;
+    }
 
     for (const id of data.ids) {
       void audit({

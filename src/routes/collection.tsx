@@ -177,10 +177,9 @@ export const Route = createFileRoute("/collection")({
   validateSearch: searchSchema,
   // Keep the archive canonical directly reachable while preserving active filters.
   search: { middlewares: [stripSearchParams(searchSchema.parse({}))] },
-  // Loader returns the baked catalog only (zero network). The Supabase
-  // overlay merge runs post-mount via useEffect — see CollectionPage. This
-  // shaves 200–800ms off cold LCP since paint no longer waits on the
-  // paginated inventory_items round-trip.
+  // First paint is the PUBLISHED catalog, same as the product page, so a fresh
+  // load never opens on old photos, names or order. The snapshot is one cached
+  // request, memoised per worker; the bake is the fallback if it is slow.
   loader: async (): Promise<CatalogPayload> => await getCollectionCatalogFirstPaint(),
   // No pendingComponent: a generic 18-tile skeleton doesn't match the actual
   // first paint (the "H Signature Collection" cover), so it reads as a flash
@@ -215,10 +214,8 @@ export const Route = createFileRoute("/collection")({
 function CollectionPage() {
   const initial = Route.useLoaderData() as CatalogPayload;
   const [data, setData] = useState<CatalogPayload>(initial);
-  // Apply the live Supabase overlay (admin reorders, image uploads, card
-  // backgrounds, focal points) after first paint. Worst-case visual: a
-  // tile reflects an admin edit ~300ms after the grid appears. Acceptable
-  // — the alternative blocks LCP on a paginated DB round-trip.
+  // Fill in what the first-paint projection leaves out (image sets, variants,
+  // notes) and pick up anything published since this HTML was rendered.
   useEffect(() => {
     let alive = true;
     getCollectionCatalog()

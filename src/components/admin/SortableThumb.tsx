@@ -1,6 +1,10 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Star, Trash2, Image as ImageIcon } from "lucide-react";
+import type { SyntheticEvent } from "react";
+import { Trash2, Image as ImageIcon } from "lucide-react";
+
+/** The whole photo is the drag handle; its buttons must stay plain buttons. */
+const keepClick = (e: SyntheticEvent) => e.stopPropagation();
 
 type Props = {
   url: string;
@@ -40,11 +44,15 @@ export function SortableThumb({
     <div
       ref={setNodeRef}
       style={style}
-      className={`group relative aspect-square bg-neutral-100 border ${
+      {...attributes}
+      {...listeners}
+      aria-label={`${fileLabel}, photo ${index + 1}${isCover ? ", cover" : ""}. Drag to reorder`}
+      className={`group relative aspect-square cursor-grab touch-manipulation bg-neutral-100 border active:cursor-grabbing ${
         isCover ? "border-emerald-500 border-2" : "border-neutral-300"
       }`}
     >
       <img
+        draggable={false}
         src={url}
         alt={fileLabel}
         title={fileLabel}
@@ -63,40 +71,32 @@ export function SortableThumb({
         </span>
       )}
       {isBackground && !isCover && (
-        <span className="absolute top-1 left-1 bg-indigo-600 text-white text-[9px] uppercase tracking-widest px-1.5 py-0.5">
+        <span className="absolute bottom-1 left-1 bg-indigo-600 text-white text-[9px] uppercase tracking-widest px-1.5 py-0.5">
           BG
         </span>
       )}
-      <span className="absolute bottom-1 left-1 bg-black/60 text-white text-[10px] px-1.5 py-0.5">
-        {index + 1}
-      </span>
 
-      {/* Drag handle — visible on hover */}
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        className="absolute top-1 right-1 p-1 bg-white/90 hover:bg-white border border-neutral-300 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 cursor-grab active:cursor-grabbing transition-opacity"
-        title="Drag to reorder"
-      >
-        <GripVertical className="h-3.5 w-3.5" />
-      </button>
+      {/* Always visible. This used to be a star that only appeared on hover, so
+          nobody found it. */}
+      {!isCover && (
+        <button
+          type="button"
+          onClick={onPromote}
+          onPointerDown={keepClick}
+          onKeyDown={keepClick}
+          className="absolute top-1 left-1 border border-neutral-400 bg-white px-1.5 py-0.5 text-[10px] font-medium text-neutral-900 hover:bg-emerald-600 hover:text-white"
+        >
+          Make cover
+        </button>
+      )}
 
       {/* Hover action bar */}
       <div className="absolute bottom-0 inset-x-0 flex justify-end gap-1 p-1 bg-gradient-to-t from-black/60 to-transparent opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity">
-        {!isCover && (
-          <button
-            type="button"
-            onClick={onPromote}
-            title="Set as cover"
-            className="p-1 bg-white/90 hover:bg-white border border-neutral-300"
-          >
-            <Star className="h-3.5 w-3.5" />
-          </button>
-        )}
         <button
           type="button"
           onClick={onSetBackground}
+          onPointerDown={keepClick}
+          onKeyDown={keepClick}
           title={isBackground ? "Backdrop set" : "Use as card backdrop"}
           className={`p-1 border border-neutral-300 ${
             isBackground ? "bg-indigo-500 text-white" : "bg-white/90 hover:bg-white"
@@ -107,6 +107,8 @@ export function SortableThumb({
         <button
           type="button"
           onClick={onDelete}
+          onPointerDown={keepClick}
+          onKeyDown={keepClick}
           title="Remove"
           className="p-1 bg-white/90 hover:bg-red-50 border border-neutral-300 text-red-700"
         >
