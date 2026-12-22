@@ -67,6 +67,11 @@ export const updateItemImages = createServerFn({ method: "POST" })
         images: data.images,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         images_archive: nextArchive as any,
+        // The framed cover is a picture of the OLD first photo. Once the first
+        // photo changes it must go, or the tile keeps showing the old one.
+        ...(data.images[0] !== currentImages[0]
+          ? { cover_framed_url: null, cover_framed_meta: null }
+          : {}),
       })
       .eq("id", data.id);
     if (data.expectedUpdatedAt) q = q.eq("updated_at", data.expectedUpdatedAt);

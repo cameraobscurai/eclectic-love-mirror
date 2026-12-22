@@ -126,3 +126,72 @@ export function mergeFamilyImages(
 
   return merged;
 }
+
+/**
+ * Which member row supplies the tile's cover: the staff-chosen landing piece
+ * when it belongs to this family, otherwise the baked lead.
+ */
+export function resolveLeadId(
+  bakedLeadId: string,
+  memberIds: readonly string[],
+  chosenLeadId: string | null | undefined,
+): string {
+  return chosenLeadId && memberIds.includes(chosenLeadId) ? chosenLeadId : bakedLeadId;
+}
+
+/** Apply the family board's order. No saved positions = baked order untouched. */
+export function sortByFamilyPosition<T extends { id: string }>(
+  variants: T[],
+  positionOf: (id: string) => number | null,
+): T[] {
+  if (!variants.some((v) => positionOf(v.id) != null)) return variants;
+  const rank = (v: T) => positionOf(v.id) ?? Number.MAX_SAFE_INTEGER;
+  return [...variants].sort((a, b) => rank(a) - rank(b));
+}
+
+/**
+ * Photos staff took off a row after the last bake, read from the row's
+ * `images_archive` snapshots. Each snapshot's `at` is the moment it was
+ * replaced, so a snapshot newer than the bake that holds a photo the row no
+ * longer has means the photo was removed after the bake. Older removals are
+ * ignored: the bake already saw those and decided for itself.
+ */
+export function imagesRemovedSince(
+  archive: unknown,
+  currentImages: readonly string[] | null | undefined,
+  bakedAt: string,
+): string[] {
+  if (!Array.isArray(archive)) return [];
+  const cutoff = Date.parse(bakedAt);
+  if (!Number.isFinite(cutoff)) return [];
+  const current = new Set((currentImages ?? []).map(imageKey));
+  const removed = new Set<string>();
+  for (const snap of archive as Array<{ at?: unknown; images?: unknown }>) {
+    if (typeof snap?.at !== "string" || !Array.isArray(snap.images)) continue;
+    if (!(Date.parse(snap.at) > cutoff)) continue;
+    for (const u of snap.images) {
+      if (typeof u === "string" && !current.has(imageKey(u))) removed.add(u);
+    }
+  }
+  return [...removed];
+}
+
+/** Move one photo to the cover slot, adding it if the set doesn't hold it. */
+export function promoteToCover(imgs: FamilyImage[], url: string | null | undefined): FamilyImage[] {
+  if (!url) return imgs;
+  const key = imageKey(url);
+  if (imgs[0] && imageKey(imgs[0].url) === key) return imgs;
+  const found = imgs.find((i) => imageKey(i.url) === key);
+  const lead: FamilyImage = found ?? {
+    url,
+    position: 0,
+    isHero: true,
+    inferredFilename: null,
+    altText: null,
+  };
+  return [lead, ...imgs.filter((i) => i !== found)].map((img, i) => ({
+    ...img,
+    position: i,
+    isHero: i === 0,
+  }));
+}

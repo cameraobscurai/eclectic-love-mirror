@@ -11,6 +11,8 @@ import { z } from "zod";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { requireStaffOrAdmin } from "@/integrations/supabase/admin-middleware";
 import { audit } from "@/server/_audit.server";
+import { approvedCoverSource, isFramedCoverStale } from "@/lib/cover-framed";
+import { imagesRemovedSince } from "@/lib/family-cover";
 
 // ---------------------------------------------------------------------------
 // Reorder
@@ -215,6 +217,14 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
         family_option_name: string | null;
         /** product_families.title, so a family rename reaches the tile at Publish. */
         family_title: string | null;
+        /** product_families.lead_rms_id, so "Make landing" reaches the tile. */
+        family_lead_rms_id: string | null;
+        /** Order inside the family, so ↑ ↓ on the board reaches the page. */
+        family_position: number | null;
+        /** Approved tile photo for categories that render live, not framed. */
+        cover_source_url: string | null;
+        /** Photos deleted since the bake, so the baked copy can't revive them. */
+        removed_images: string[] | null;
         /** Epoch seconds of the row's last edit. Drives the public `?v=`
          *  cache-buster so a re-uploaded photo at the SAME storage URL cannot
          *  serve stale CDN bytes. Without it the buster stayed frozen at the
@@ -223,21 +233,35 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
       }
     > = {};
 
+    // When the committed catalog was baked. Edits older than this were already
+    // seen (and resolved) by the bake; only newer ones need carrying across.
+    const bakedMod = await import("@/data/inventory/current_catalog.json");
+    const { generatedAt: bakedAt } = (
+      ((bakedMod as { default?: unknown }).default ?? bakedMod) as {
+        meta: { generatedAt: string };
+      }
+    ).meta;
+
     // Family axes: 85-ish rows, one read, joined in memory.
     const famAxis = new Map<string, string | null>();
     const famTitle = new Map<string, string | null>();
+    const famLead = new Map<string, string | null>();
     {
       const { data: fams, error: fErr } = await supabaseAdmin
         .from("product_families")
-        .select("id, option_name, title");
+        .select("id, option_name, title, lead_rms_id, updated_at");
       if (fErr) throw new Error(`PUBLISH_FAMILY_READ_FAILED: ${fErr.message}`);
       for (const f of (fams ?? []) as Array<{
         id: string;
         option_name: string | null;
         title: string | null;
+        lead_rms_id: string | null;
+        updated_at: string | null;
       }>) {
         famAxis.set(f.id, f.option_name ?? null);
         famTitle.set(f.id, f.title ?? null);
+        const chosenSinceBake = Date.parse(f.updated_at ?? "") > Date.parse(bakedAt);
+        famLead.set(f.id, chosenSinceBake ? (f.lead_rms_id ?? null) : null);
       }
     }
 
@@ -246,7 +270,7 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
       const { data, error } = await supabaseAdmin
         .from("inventory_items")
         .select(
-          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, updated_at",
+          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, cover_framed_meta, images_archive, updated_at",
         )
         .range(from, from + PAGE - 1);
       if (error) throw new Error(`PUBLISH_READ_FAILED: ${error.message}`);
@@ -256,6 +280,8 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
           rms_id: string | null;
           family_id?: string | null;
           updated_at?: string | null;
+          cover_framed_meta?: unknown;
+          images_archive?: unknown;
         } & (typeof overlay)[string]
       >) {
         if (!row.rms_id) continue;
@@ -274,13 +300,21 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
           quantity_label: row.quantity_label,
           public_ready: row.public_ready,
           subcategory_slug: row.subcategory_slug ?? null,
-          cover_framed_url: row.cover_framed_url ?? null,
+          cover_framed_url: isFramedCoverStale(row.cover_framed_meta, row.images)
+            ? null
+            : (row.cover_framed_url ?? null),
           collection_slug: row.collection_slug ?? null,
           category_slug: row.category_slug ?? null,
           variant_cover_url: row.variant_cover_url ?? null,
           variant_label: row.variant_label ?? null,
           family_option_name: row.family_id ? (famAxis.get(row.family_id) ?? null) : null,
           family_title: row.family_id ? (famTitle.get(row.family_id) ?? null) : null,
+          family_lead_rms_id: row.family_id ? (famLead.get(row.family_id) ?? null) : null,
+          family_position: row.family_position ?? null,
+          cover_source_url: approvedCoverSource(row.category, row.cover_framed_meta, row.images),
+          removed_images: row.family_id
+            ? imagesRemovedSince(row.images_archive, row.images, bakedAt)
+            : null,
           images_version: row.updated_at
             ? Math.floor(new Date(row.updated_at).getTime() / 1000)
             : null,

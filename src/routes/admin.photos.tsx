@@ -63,6 +63,8 @@ import {
   productMatchesSub,
   type ParentId,
 } from "@/lib/collection-parents";
+import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
+import { mergeSubsetOrder } from "@/lib/reorder-subset";
 import { applyTombstones } from "@/lib/tombstones";
 import {
   getCollectionCatalog,
@@ -455,17 +457,16 @@ function CategoryGrid({
     setItems(baseItems);
   }, [baseItems]);
 
-  // Sub filter is visual only. Reorder is disabled while filtered (would
-  // persist a partial parent list) or while viewing a non-editorial sort
-  // mode (the drag order belongs to editorial only — Type/A–Z/Tonal are
-  // mirrors of the public sort, not editable orderings).
+  // Sub filter is a display filter. Dragging inside it works: the filtered
+  // pieces trade places among their own slots and the FULL parent list is what
+  // gets saved (see mergeSubsetOrder). Reorder stays off in a non-editorial
+  // sort mode — Type/A–Z/Tonal are mirrors of the public sort.
   const subActive = !allMode && parent !== "hidden" && sub !== "all";
   const { filter: filterParam } = Route.useSearch();
   const missingOnly = filterParam === "missing";
   // ALL is read-only: drag order is persisted per category, so a cross-category
   // list has nowhere to write to.
-  const reorderDisabled =
-    allMode || parent === "hidden" || subActive || sortMode !== "editorial" || missingOnly;
+  const reorderDisabled = allMode || parent === "hidden" || sortMode !== "editorial" || missingOnly;
   const visibleItems = useMemo(() => {
     let base = subActive
       ? items.filter((i) => {
@@ -584,6 +585,27 @@ function CategoryGrid({
     setUndoCount(0);
   }, [baseItems]);
 
+  // The public site reads a published snapshot, so a saved order is invisible
+  // (and looks reverted here on reload) until one is written. Same behaviour
+  // as photo edits: publish shortly after the last save.
+  const publishFn = useServerFn(publishCatalogOverlay);
+  const publishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const schedulePublish = useCallback(() => {
+    markPublishPending();
+    if (publishTimer.current) clearTimeout(publishTimer.current);
+    publishTimer.current = setTimeout(() => {
+      publishTimer.current = null;
+      void publishFn()
+        .then(() => {
+          invalidateCollectionCatalog();
+          clearPublishPending();
+        })
+        .catch(() => {
+          // Non-fatal: the order is saved. The header Publish button stays lit.
+        });
+    }, 1500);
+  }, [publishFn]);
+
   const scheduleSave = useCallback(
     (next: Item[]) => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -612,6 +634,7 @@ function CategoryGrid({
           // Bust the in-memory catalog cache so /collection picks up the
           // new order on its next load (no rebake required).
           invalidateCollectionCatalog();
+          schedulePublish();
         } catch (e) {
           setErr((e as Error).message);
           setSaveState("error");
@@ -620,7 +643,7 @@ function CategoryGrid({
         }
       }, 1500);
     },
-    [parent, reorderFn, savedAt],
+    [parent, reorderFn, savedAt, schedulePublish],
   );
 
   // Retry the latest pending order after a failure.
@@ -645,19 +668,17 @@ function CategoryGrid({
   };
   const handleDragEnd = (e: DragEndEvent) => {
     setActiveId(null);
-    // Reorder is disabled when filtered to a sub — we'd otherwise persist
-    // a partial parent list.
     if (reorderDisabled) return;
     const { active, over } = e;
     if (!over || active.id === over.id) return;
-    const oldIdx = items.findIndex((i) => i.id === active.id);
-    const newIdx = items.findIndex((i) => i.id === over.id);
+    const oldIdx = visibleItems.findIndex((i) => i.id === active.id);
+    const newIdx = visibleItems.findIndex((i) => i.id === over.id);
     if (oldIdx === -1 || newIdx === -1) return;
     // Push pre-drag snapshot onto the undo stack before mutating.
     undoStack.current.push(items);
     if (undoStack.current.length > 30) undoStack.current.shift();
     setUndoCount(undoStack.current.length);
-    const next = arrayMove(items, oldIdx, newIdx);
+    const next = mergeSubsetOrder(items, arrayMove(visibleItems, oldIdx, newIdx));
     setItems(next);
     scheduleSave(next);
   };
@@ -717,7 +738,7 @@ function CategoryGrid({
                         ? "Every piece, grouped by category — pick a category to reorder"
                         : "Reorder disabled while filtered"
                 }`
-              : `${items.length} items · Drag to reorder · Click to edit`}
+              : `${subActive ? `${visibleItems.length} of ${items.length}` : items.length} items · Drag to reorder · Click to edit`}
           </p>
           {missingOnly && <MissingFilterChip />}
         </div>
@@ -834,11 +855,11 @@ function CategoryGrid({
             </button>
           ))}
           <span className="ml-auto text-[10px] uppercase tracking-[0.22em] text-charcoal/40 self-center">
-            {subActive
-              ? "Filtered view · clear sub to reorder"
-              : sortMode !== "editorial"
-                ? "Switch to Editorial sort to reorder"
-                : "Reorder writes the full parent list"}
+            {sortMode !== "editorial"
+              ? "Switch to Editorial sort to reorder"
+              : subActive
+                ? `Drag to reorder · only ${subs.find((s) => s.id === sub)?.label ?? "these pieces"} move`
+                : "Drag to reorder"}
           </span>
         </div>
       )}
@@ -944,7 +965,7 @@ function CategoryGrid({
       )}
 
       <p className="mt-12 pt-6 border-t border-charcoal/10 text-[10px] uppercase tracking-[0.22em] text-charcoal/40">
-        Order saves live. /collection reflects it on next page load — no bake needed.
+        Order saves and publishes by itself. The site shows it on the next page load.
       </p>
 
       {/* Same editor as /admin/products — opened over the grid, so a photo

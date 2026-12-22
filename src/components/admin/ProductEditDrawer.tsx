@@ -1171,6 +1171,7 @@ export function ProductEditDrawer({
     };
   }, []);
 
+  const [photoEpoch, setPhotoEpoch] = useState(0);
   const requestClose = () => {
     pendingAfterDiscardRef.current = null;
     return draft.dirtyCount > 0 ? setConfirmDiscard(true) : onClose();
@@ -1497,8 +1498,23 @@ export function ProductEditDrawer({
                   return (
                     <section key={g.id} style={{ marginBottom: 34 }}>
                       <SectionHeader>{g.title}</SectionHeader>
-                      <FamilyBoard itemId={product.id as string} onOpenItem={requestOpenItem} />
+                      <FamilyBoard
+                        itemId={product.id as string}
+                        onOpenItem={requestOpenItem}
+                        onLandingPhoto={(changed) => {
+                          // The landing photo can land on the piece that is
+                          // open; remount its editor so the two agree.
+                          if (changed.itemId !== product.id) return;
+                          setPhotoEpoch((n) => n + 1);
+                          onPhotosSaved?.({
+                            images: changed.images,
+                            card_background_url:
+                              (product.card_background_url as string | null) ?? null,
+                          });
+                        }}
+                      />
                       <ImageOrderEditor
+                        key={`${product.id}-${photoEpoch}`}
                         embedded
                         item={{
                           id: product.id,
@@ -1516,6 +1532,7 @@ export function ProductEditDrawer({
                           cover_focal_y: (product.cover_focal_y as number | null) ?? null,
                           updated_at: (product.updated_at as string | null) ?? null,
                           cover_framed_url: (product.cover_framed_url as string | null) ?? null,
+                          category: (product.category as string | null) ?? null,
                         }}
                         onClose={() => {
                           /* embedded: no-op, drawer owns close */

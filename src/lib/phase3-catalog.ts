@@ -10,7 +10,15 @@
 // reference but is no longer imported anywhere.)
 
 import { isTestArtifact } from "@/lib/test-artifact";
-import { coverFirst, imageKey, mergeFamilyImages } from "@/lib/family-cover";
+import { approvedCoverSource, isFramedCoverStale, usesFramedCover } from "@/lib/cover-framed";
+import {
+  coverFirst,
+  imageKey,
+  mergeFamilyImages,
+  promoteToCover,
+  resolveLeadId,
+  sortByFamilyPosition,
+} from "@/lib/family-cover";
 import { applyTombstones } from "@/lib/tombstones";
 
 // NOTE: catalog JSON is dynamically imported below so it doesn't land in any
@@ -296,22 +304,29 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
         // Rebuild the merged set: group/"Set" shots from the bake (never owned
         // by a variant row) first, then each member's live images in order.
         let variantsOut = members;
+        let leadRow = live;
         if (hasFamily) {
           const memberIds = [p.id, ...members.map((v) => v.id)];
+          const removed = new Set<string>();
           const liveMemberUrls: string[] = [];
           let anyLive = false;
           for (const id of memberIds) {
             const row = overlay.get(id);
+            for (const u of row?.removed_images ?? []) removed.add(imageKey(u));
             if (!row || !Array.isArray(row.images) || row.images.length === 0) continue;
             anyLive = true;
             for (const u of row.images) liveMemberUrls.push(u);
           }
           if (anyLive) {
-            const leadRow = overlay.get(p.id);
+            // "Landing piece" from the family board. The tile keeps its baked
+            // id and slug; only the photo it leads with follows the choice.
+            leadRow = overlay.get(resolveLeadId(p.id, memberIds, live?.family_lead_rms_id)) ?? live;
             baseImages = mergeFamilyImages(
               {
                 leadImages: Array.isArray(leadRow?.images) ? leadRow.images : [],
-                bakedImages: p.images,
+                // A photo staff deleted after the bake must not come back
+                // from the baked copy of the group shot.
+                bakedImages: p.images.filter((img) => !removed.has(imageKey(img.url))),
                 memberImages: liveMemberUrls,
                 variantCoverUrls: members.map((v) => v.imageUrl ?? ""),
               },
@@ -338,6 +353,10 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
                 pinned: !!pinned,
               };
             });
+            variantsOut = sortByFamilyPosition(
+              variantsOut,
+              (id) => overlay.get(id)?.family_position ?? null,
+            );
           }
         }
 
@@ -375,6 +394,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
         // The original product photo is the source of truth for slot 0.
 
         baseImages = coverFirst(baseImages);
+        baseImages = promoteToCover(baseImages, leadRow?.cover_source_url);
         // Live edit time beats bake time. Frozen busters were how a re-uploaded
         // photo at the same URL kept serving the old bytes.
         const v = Math.max(live?.images_version ?? 0, p.imagesVersion ?? 0);
@@ -385,7 +405,11 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
           cardBackgroundUrl: live?.card_background_url ?? p.cardBackgroundUrl ?? null,
           coverFocalX: live?.cover_focal_x ?? p.coverFocalX ?? null,
           coverFocalY: live?.cover_focal_y ?? p.coverFocalY ?? null,
-          coverFramedUrl: live?.cover_framed_url ?? p.coverFramedUrl ?? null,
+          coverFramedUrl: usesFramedCover(p.categorySlug)
+            ? leadRow
+              ? (leadRow.cover_framed_url ?? null)
+              : (p.coverFramedUrl ?? null)
+            : null,
           collectionSlug: live?.collection_slug ?? p.collectionSlug ?? null,
           declaredCategory: live?.category_slug ?? p.declaredCategory ?? null,
           // TEXT FIELDS — these used to be applied only to products that were
@@ -469,7 +493,7 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
         cardBackgroundUrl: live.card_background_url ?? null,
         coverFocalX: live.cover_focal_x ?? null,
         coverFocalY: live.cover_focal_y ?? null,
-        coverFramedUrl: live.cover_framed_url ?? null,
+        coverFramedUrl: usesFramedCover(live.category) ? (live.cover_framed_url ?? null) : null,
         collectionSlug: live.collection_slug ?? null,
         declaredCategory: live.category_slug ?? null,
       });
@@ -548,6 +572,14 @@ type LiveOverlayRow = {
   family_option_name?: string | null;
   /** product_families.title, so a family rename reaches the tile at Publish. */
   family_title?: string | null;
+  /** product_families.lead_rms_id: the member whose first photo leads the tile. */
+  family_lead_rms_id?: string | null;
+  /** Order of this piece inside its family. Null = baked order. */
+  family_position?: number | null;
+  /** Approved tile photo for categories that render live, not framed. */
+  cover_source_url?: string | null;
+  /** Photos taken off this row since the last bake. */
+  removed_images?: string[] | null;
   /** Epoch seconds of the row's last edit, carried by overlays published
    *  after 2026-08-12. Wins over the bake-time `imagesVersion` so a photo
    *  re-uploaded at the SAME storage URL busts CDN cache immediately. */
@@ -643,13 +675,18 @@ async function fetchLiveOverlay(): Promise<{
       const { data, error } = await supabase
         .from("inventory_items")
         .select(
-          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, updated_at",
+          "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, cover_framed_meta, updated_at",
         )
         .range(from, from + PAGE - 1);
       if (error) throw error;
       if (!data || data.length === 0) break;
       for (const row of data as Array<
-        { rms_id: string; family_id?: string | null; updated_at?: string | null } & LiveOverlayRow
+        {
+          rms_id: string;
+          family_id?: string | null;
+          updated_at?: string | null;
+          cover_framed_meta?: unknown;
+        } & LiveOverlayRow
       >) {
         if (row.rms_id) {
           map.set(row.rms_id, {
@@ -667,13 +704,17 @@ async function fetchLiveOverlay(): Promise<{
             quantity_label: row.quantity_label,
             public_ready: row.public_ready,
             subcategory_slug: row.subcategory_slug ?? null,
-            cover_framed_url: row.cover_framed_url ?? null,
+            cover_framed_url: isFramedCoverStale(row.cover_framed_meta, row.images)
+              ? null
+              : (row.cover_framed_url ?? null),
             collection_slug: row.collection_slug ?? null,
             category_slug: row.category_slug ?? null,
             variant_cover_url: row.variant_cover_url ?? null,
             variant_label: row.variant_label ?? null,
             family_option_name: row.family_id ? (famAxis.get(row.family_id) ?? null) : null,
             family_title: row.family_id ? (famTitle.get(row.family_id) ?? null) : null,
+            family_position: row.family_position ?? null,
+            cover_source_url: approvedCoverSource(row.category, row.cover_framed_meta, row.images),
             images_version: row.updated_at
               ? Math.floor(new Date(row.updated_at).getTime() / 1000)
               : null,
