@@ -272,6 +272,8 @@ export const publishCatalogOverlay = createServerFn({ method: "POST" })
         .select(
           "rms_id, editorial_order, images, card_background_url, cover_focal_x, cover_focal_y, title, slug, category, description, dimensions_raw, quantity, quantity_label, public_ready, subcategory_slug, cover_framed_url, collection_slug, category_slug, variant_cover_url, variant_label, family_id, family_position, cover_framed_meta, images_archive, updated_at",
         )
+        // Without an order, a second page can repeat or skip rows.
+        .order("id")
         .range(from, from + PAGE - 1);
       if (error) throw new Error(`PUBLISH_READ_FAILED: ${error.message}`);
       if (!data || data.length === 0) break;

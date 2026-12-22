@@ -85,6 +85,8 @@ export const listTaxonomyRows = createServerFn({ method: "GET" })
           "id, rms_id, title, slug, images, cover_framed_url, collection_slug, category_slug, taxonomy_review",
         )
         .neq("status", "draft")
+        // Without an order, a second page can repeat or skip rows.
+        .order("id")
         .range(from, from + PAGE - 1);
       if (error) throw error;
       if (!data || data.length === 0) break;
