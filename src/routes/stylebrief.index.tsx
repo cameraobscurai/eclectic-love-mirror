@@ -828,36 +828,24 @@ function StudioPage() {
               label: "Color Palette",
               alignTop: true,
               node: (
-                <div>
-                  <div className="flex">
-                    {palette.length > 0
-                      ? palette.map((c, i) => (
+                // Four to a row on phones so the palette never widens the page.
+                <div className="grid grid-cols-4 gap-y-2 w-max sm:flex">
+                  {palette.length > 0
+                    ? palette.map((c, i) => (
+                        <span key={i} className="w-10 text-center">
                           <span
-                            key={i}
-                            className="w-10 h-10 inline-block"
+                            className="block w-10 h-10"
                             style={{ background: c.hex }}
                             title={c.hex}
                           />
-                        ))
-                      : Array.from({ length: 8 }).map((_, i) => (
-                          <span
-                            key={i}
-                            className="w-10 h-10 inline-block border border-charcoal/10 -ml-px first:ml-0"
-                          />
-                        ))}
-                  </div>
-                  {palette.length > 0 && (
-                    <div className="flex mt-1.5">
-                      {palette.map((c, i) => (
-                        <span
-                          key={i}
-                          className="w-10 text-center text-[9px] tracking-[0.06em] tabular-nums text-charcoal/45 normal-case"
-                        >
-                          {c.hex.replace("#", "").toUpperCase()}
+                          <span className="block mt-1.5 text-[9px] tracking-[0.06em] tabular-nums text-charcoal/45 normal-case">
+                            {c.hex.replace("#", "").toUpperCase()}
+                          </span>
                         </span>
+                      ))
+                    : Array.from({ length: 8 }).map((_, i) => (
+                        <span key={i} className="w-10 h-10 block border border-charcoal/10" />
                       ))}
-                    </div>
-                  )}
                 </div>
               ),
             });
@@ -903,7 +891,7 @@ function StudioPage() {
                           </span>
                           {row.label}
                         </dt>
-                        <dd className={border}>{row.node}</dd>
+                        <dd className={`${border} min-w-0`}>{row.node}</dd>
                       </Fragment>
                     );
                   })}

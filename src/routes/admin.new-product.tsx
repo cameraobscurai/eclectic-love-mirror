@@ -138,7 +138,10 @@ function NewProductPage() {
       const appended: string[] = [];
       const failed: string[] = [];
       for (const file of arr) {
-        if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) continue;
+        if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) {
+          failed.push(`${file.name} is not a JPG, PNG, WebP or AVIF`);
+          continue;
+        }
         if (file.size > 10 * 1024 * 1024) {
           failed.push(`${file.name} exceeds 10MB`);
           continue;

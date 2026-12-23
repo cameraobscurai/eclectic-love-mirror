@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useQuickViewCatalog } from "@/components/collection/quick-view-context";
 
 /**
@@ -20,10 +20,13 @@ import { useQuickViewCatalog } from "@/components/collection/quick-view-context"
 export const quickViewOpener = {
   scrollY: null as number | null,
   element: null as HTMLElement | null,
+  // True when opening added a history entry that closing should step back over.
+  pushed: false,
 };
 
 export function useQuickView() {
   const navigate = useNavigate();
+  const router = useRouter();
   const { catalog } = useQuickViewCatalog();
   // The router's `location` is the REAL (unmasked) location — the mask only
   // affects the address bar. Pin every peek navigation to this pathname and
@@ -49,6 +52,7 @@ export function useQuickView() {
         if (!peek) {
           quickViewOpener.scrollY = window.scrollY;
           quickViewOpener.element = document.activeElement as HTMLElement | null;
+          quickViewOpener.pushed = !options?.replace;
         }
       }
 
@@ -66,17 +70,23 @@ export function useQuickView() {
   );
 
   const close = useCallback(() => {
+    // Step back over the entry that opening added, so no duplicate is left
+    // behind and the next Back press goes to the previous filter or page.
+    if (quickViewOpener.pushed) {
+      quickViewOpener.pushed = false;
+      router.history.back();
+      return;
+    }
+    // Opened from a link or a reload: there is no entry of ours to step over.
     const next = { ...search };
     delete next.peek;
     navigate({
       to: pathname,
       search: next as never,
-      // Closing REPLACES the masked entry so open → close → back leaves the
-      // page instead of reopening the modal.
       replace: true,
       resetScroll: false,
     });
-  }, [navigate, pathname, search]);
+  }, [navigate, router, pathname, search]);
 
   return { peek, open, close };
 }

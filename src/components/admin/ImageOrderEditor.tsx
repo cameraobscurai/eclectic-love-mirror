@@ -35,6 +35,7 @@ import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
 import { usesFramedCover } from "@/lib/cover-framed";
 import { fileToBase64 } from "@/lib/file-base64";
 import { publishSoon } from "@/lib/publish-queue";
+import { createSaveQueue } from "@/lib/save-queue";
 
 type Item = {
   id: string;
@@ -81,10 +82,9 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
   const [publishState, setPublishState] = useState<"idle" | "publishing" | "live">("idle");
 
   const lastSavedRef = useRef<string[]>(item.images ?? []);
+  const urlsRef = useRef<string[]>(urls);
+  urlsRef.current = urls;
   const openedWithRef = useRef<string | undefined>(item.images?.[0]);
-  // Rolls forward on every successful write; the server returns the row's new
-  // updated_at so the next save carries a fresh expectation.
-  const expectedUpdatedAtRef = useRef<string | null>(item.updated_at ?? null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The order waiting on saveTimer, so closing the drawer can still save it.
   const pendingRef = useRef<string[] | null>(null);
@@ -110,59 +110,59 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
     });
   }, [publish]);
 
-  const flushSave = useCallback(
-    async (next: string[]) => {
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
+  // Kept current every render so the queue below, built once, never acts on
+  // values from an earlier one.
+  const saveRef = useRef<(next: string[]) => Promise<void>>(async () => {});
+  const recoverRef = useRef<(e: unknown) => Promise<void>>(async () => {});
+
+  saveRef.current = async (next: string[]) => {
+    setSaveState("saving");
+    await update({
+      data: { id: item.id, images: next, expectedImages: lastSavedRef.current },
+    });
+    lastSavedRef.current = next;
+    setSaveState("saved");
+    setErrMsg(null);
+    onSaved({ images: next, card_background_url: bg });
+    schedulePublish();
+  };
+
+  recoverRef.current = async (e: unknown) => {
+    // Anything still waiting on the timer was built on the refused list.
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    pendingRef.current = null;
+    setErrMsg(((e as Error).message || "Save failed").replace(/^STALE:\s*/, ""));
+    setSaveState("error");
+    // Refused because the photos changed elsewhere: show what is there now.
+    if (isStaleError(e)) {
+      const { data: fresh } = await supabase
+        .from("inventory_items")
+        .select("images, card_background_url")
+        .eq("id", item.id)
+        .single();
+      if (fresh) {
+        lastSavedRef.current = (fresh.images ?? []) as string[];
+        setBg((fresh.card_background_url as string | null) ?? null);
       }
-      pendingRef.current = null;
-      setSaveState("saving");
-      try {
-        const res = await update({
-          data: {
-            id: item.id,
-            images: next,
-            expectedLength: lastSavedRef.current.length,
-            ...(expectedUpdatedAtRef.current
-              ? { expectedUpdatedAt: expectedUpdatedAtRef.current }
-              : {}),
-          },
-        });
-        expectedUpdatedAtRef.current = res.updatedAt ?? expectedUpdatedAtRef.current;
-        lastSavedRef.current = next;
-        setSaveState("saved");
-        setErrMsg(null);
-        onSaved({ images: next, card_background_url: bg });
-        schedulePublish();
-      } catch (e) {
-        const msg = (e as Error).message || "Save failed";
-        setErrMsg(msg);
-        setSaveState("error");
-        // STALE = our expectedLength disagrees with the server. Rolling back
-        // to lastSavedRef would re-send the same wrong expectation forever
-        // and trap the user. Re-sync from the server instead.
-        if (isStaleError(e)) {
-          const { data: fresh } = await supabase
-            .from("inventory_items")
-            .select("images, card_background_url, updated_at")
-            .eq("id", item.id)
-            .single();
-          const truth = (fresh?.images ?? []) as string[];
-          lastSavedRef.current = truth;
-          expectedUpdatedAtRef.current = (fresh?.updated_at as string | null) ?? null;
-          setUrls(truth);
-          if (fresh?.card_background_url !== undefined) {
-            setBg(fresh.card_background_url as string | null);
-          }
-        } else {
-          setUrls(lastSavedRef.current);
-        }
-        throw e;
-      }
-    },
-    [item.id, update, onSaved, bg, schedulePublish],
+    }
+    setUrls(lastSavedRef.current);
+  };
+
+  const queueRef = useRef<((next: string[]) => Promise<boolean>) | null>(null);
+  queueRef.current ??= createSaveQueue<string[]>(
+    (next) => saveRef.current(next),
+    (e) => recoverRef.current(e),
   );
+
+  const flushSave = useCallback(async (next: string[]) => {
+    if (saveTimer.current) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+    pendingRef.current = null;
+    await queueRef.current!(next);
+  }, []);
 
   const scheduleSave = useCallback(
     (next: string[]) => {
@@ -242,16 +242,9 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
     const next = bg === url ? null : url;
     setBg(next);
     try {
-      const res = await setBgFn({
-        data: {
-          id: item.id,
-          url: next,
-          ...(expectedUpdatedAtRef.current
-            ? { expectedUpdatedAt: expectedUpdatedAtRef.current }
-            : {}),
-        },
+      await setBgFn({
+        data: { id: item.id, url: next },
       });
-      expectedUpdatedAtRef.current = res.updatedAt ?? expectedUpdatedAtRef.current;
       onSaved({ images: urls, card_background_url: next });
       schedulePublish();
     } catch (e) {
@@ -295,7 +288,7 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
           failed.push(`${file.name}: ${(e as Error).message}`);
         }
       }
-      if (appended.length) apply([...urls, ...appended]);
+      if (appended.length) apply([...urlsRef.current, ...appended]);
       const notes: string[] = [];
       if (failed.length) notes.push(`${failed.length} failed — ${failed.join("; ")}`);
       if (skipped.length) notes.push(`${skipped.length} skipped — ${skipped.join("; ")}`);
@@ -312,10 +305,9 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
     (async () => {
       const { data } = await supabase
         .from("inventory_items")
-        .select("images, card_background_url, updated_at")
+        .select("images, card_background_url")
         .eq("id", item.id)
         .single();
-      if (data?.updated_at) expectedUpdatedAtRef.current = data.updated_at as string;
       if (data?.images) {
         setUrls(data.images as string[]);
         lastSavedRef.current = data.images as string[];
@@ -384,6 +376,15 @@ export function ImageOrderEditor({ item, onClose, onSaved, embedded = false }: P
           </p>
           {saveIndicator}
         </div>
+      )}
+
+      {errMsg && (
+        <p
+          role="alert"
+          className="px-5 py-2 text-sm text-red-700 bg-red-50 border-b border-red-200"
+        >
+          {errMsg}
+        </p>
       )}
 
       {/* Tabs */}

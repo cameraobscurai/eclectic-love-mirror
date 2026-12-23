@@ -105,7 +105,11 @@ export function ProductStage({ product, className, onOpenLightbox, activeImageUr
                 // img as the largest paintable element before decode completes.
                 width={1200}
                 height={900}
-                className={cn("absolute inset-0 w-full h-full object-contain", "p-6 md:p-8")}
+                // Clicks pass through to the zoom control underneath the photo.
+                className={cn(
+                  "absolute inset-0 w-full h-full object-contain pointer-events-none",
+                  "p-6 md:p-8",
+                )}
                 style={activeIdx === 0 ? { viewTransitionName: heroName } : undefined}
                 loading="eager"
                 decoding="async"

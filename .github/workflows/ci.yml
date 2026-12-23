@@ -17,12 +17,12 @@ jobs:
   typecheck-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # The public Supabase settings come from the committed .env. Do not set
+    # VITE_SUPABASE_* here: an unset GitHub secret arrives as an empty string,
+    # which overrides .env and breaks every page in the browser tests.
     env:
       CI: "true"
       NODE_OPTIONS: "--max-old-space-size=6144"
-      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,9 +57,6 @@ jobs:
     timeout-minutes: 30
     env:
       CI: "true"
-      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -102,6 +99,7 @@ jobs:
       # Includes layout-visual.spec.ts — QuickView + PDP screenshot
       # regression. Re-baseline intentionally with `bun run visual:baseline`.
       - name: Console + network health + visual regression
+        if: ${{ !cancelled() }}
         run: bunx playwright test
 
       - name: Upload visual diffs

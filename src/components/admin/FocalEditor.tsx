@@ -3,6 +3,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { AlertTriangle, Crosshair, Loader2, Lock, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { setCoverFocal } from "@/lib/inventory-images.functions";
+import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { publishSoon } from "@/lib/publish-queue";
 import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
 import {
   NormalizedProductImage,
@@ -71,6 +73,7 @@ export function FocalEditor({
   const [lastEdit, setLastEdit] = useState<string | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const save = useServerFn(setCoverFocal);
+  const publish = useServerFn(publishCatalogOverlay);
 
   const framed = Boolean(coverFramedUrl);
   const fitRule = resolveProductFit({ categorySlug, dimensions });
@@ -146,6 +149,7 @@ export function FocalEditor({
       setX(nx);
       setY(ny);
       invalidateCollectionCatalog();
+      publishSoon(publish);
       onSaved?.({ x: nx, y: ny });
     } catch (e) {
       setErr((e as Error).message);

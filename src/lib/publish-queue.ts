@@ -5,6 +5,7 @@
 // could finish out of order and put the older snapshot live: a photo changed
 // back by itself. Everything now goes through one queue, one at a time.
 
+import { toast } from "sonner";
 import { invalidateCollectionCatalog } from "@/lib/phase3-catalog";
 import { clearPublishPending, markPublishPending } from "@/lib/publish-pending";
 
@@ -41,8 +42,18 @@ export function publishSoon(
     timer = null;
     onState?.("publishing");
     publishNow(publish).then(
-      () => onState?.("live"),
-      () => onState?.("failed"),
+      () => {
+        toast.dismiss("publish-failed");
+        onState?.("live");
+      },
+      () => {
+        onState?.("failed");
+        toast.error("Saved, but not on the site yet", {
+          id: "publish-failed",
+          duration: Infinity,
+          action: { label: "Retry", onClick: () => publishSoon(publish, onState) },
+        });
+      },
     );
   }, SETTLE_MS);
 }

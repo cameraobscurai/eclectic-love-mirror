@@ -239,7 +239,7 @@ function MobilePosterTile({
         )}
       </button>
       <figcaption
-        className="mt-1.5 px-1 flex items-baseline gap-1 font-brand text-charcoal"
+        className="mt-1.5 px-1 flex flex-col items-start font-brand text-charcoal"
         style={{ fontWeight: 400 }}
       >
         <span
@@ -248,10 +248,7 @@ function MobilePosterTile({
         >
           {clip.id}
         </span>
-        <span
-          className="text-[10px] uppercase truncate text-charcoal/55"
-          style={{ letterSpacing: "0.22em" }}
-        >
+        <span className="max-w-full text-[9px] sm:text-[10px] uppercase truncate text-charcoal/55 tracking-[0.08em] sm:tracking-[0.22em]">
           {clip.season}
         </span>
       </figcaption>

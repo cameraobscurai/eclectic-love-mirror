@@ -24,8 +24,9 @@ const updateImagesInput = z.object({
   id: z.string().uuid(),
   images: z.array(urlSchema).max(50),
   expectedLength: z.number().int().min(0).optional(),
-  // Optional for back-compat; once all call sites pass it, make required.
-  expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
+  // The list the editor started from. Only a change to the photos themselves is
+  // a conflict; saving a title or price elsewhere must not refuse a photo save.
+  expectedImages: z.array(z.string().max(2000)).max(200).optional(),
 });
 
 export const updateItemImages = createServerFn({ method: "POST" })
@@ -47,7 +48,7 @@ export const updateItemImages = createServerFn({ method: "POST" })
         `expected ${data.expectedLength} images, found ${currentImages.length}. Refresh and try again.`,
       );
     }
-    if (data.expectedUpdatedAt && current.updated_at !== data.expectedUpdatedAt) {
+    if (data.expectedImages && data.expectedImages.join("\n") !== currentImages.join("\n")) {
       throw staleError(STALE_MESSAGE);
     }
 
@@ -75,7 +76,8 @@ export const updateItemImages = createServerFn({ method: "POST" })
           : {}),
       })
       .eq("id", data.id);
-    if (data.expectedUpdatedAt) q = q.eq("updated_at", data.expectedUpdatedAt);
+    // Guard the gap between the read above and this write.
+    q = q.eq("updated_at", current.updated_at);
     const { data: updated, error } = await q.select("id, updated_at");
     if (error) throw error;
     if (!updated || updated.length === 0) {
