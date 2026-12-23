@@ -174,6 +174,13 @@ export const updateProduct = createServerFn({ method: "POST" })
       if (!t) throw new Response("Every piece needs a name.", { status: 400 });
       patch.title = t;
     }
+    if ("materials" in patch) {
+      // Stored as a list. The form and Undo may send text or a list.
+      const raw = patch.materials;
+      patch.materials = (Array.isArray(raw) ? raw : String(raw ?? "").split(","))
+        .map((m) => String(m).trim())
+        .filter(Boolean);
+    }
     if ("price" in patch && patch.price != null) {
       const p = Number(patch.price);
       if (!Number.isFinite(p) || p < 0) {

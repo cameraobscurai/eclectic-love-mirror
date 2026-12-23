@@ -8,25 +8,16 @@ import { test, expect } from "@playwright/test";
 test('QuickView "view full page" lands on the PDP', async ({ page }) => {
   test.setTimeout(60_000);
 
-  // Grab any real product slug from the catalog snapshot, then open the
-  // QuickView directly via the route's ?view=<slug> state param. This
-  // avoids brittle tile-selector coupling while still exercising the exact
-  // modal + "view full page" wiring users hit in production.
-  await page.goto("/collection", { waitUntil: "domcontentloaded" });
-  const slug = await page.evaluate(async () => {
-    const res = await fetch("/src/data/inventory/current_catalog.json");
-    const data = await res.json();
-    return data.products?.[0]?.slug as string;
-  });
-  expect(slug, "catalog must expose at least one product slug").toBeTruthy();
-  await page.goto(`/collection?view=${encodeURIComponent(slug)}`, {
+  // An old-style ?view= link to a piece that stays in the catalog. This also
+  // covers the redirect that keeps those links opening Quick View.
+  await page.goto("/collection?view=grey-hills-linen-ottoman-129", {
     waitUntil: "domcontentloaded",
   });
 
   // Modal opens with the "View full page" link.
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  const link = dialog.getByRole("link", { name: /view full page/i });
+  const link = dialog.getByRole("link", { name: /view (the )?full page/i });
   await expect(link).toBeVisible();
 
   // Href must point at a /collection/<slug> PDP — plain <a>, not intercepted.
@@ -45,7 +36,7 @@ test('QuickView "view full page" lands on the PDP', async ({ page }) => {
 });
 
 // Quick View is the middle layer between the grid and the PDP: clicking a
-// tile must open the modal in place (?view=<slug>) and NOT navigate away.
+// tile must open the modal in place (masked to the product URL) and NOT navigate away.
 test("tile click opens Quick View without leaving the collection page", async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto("/collection?group=lounge-seating&cat=sofas-loveseats", {
@@ -59,7 +50,11 @@ test("tile click opens Quick View without leaving the collection page", async ({
 
   const dialog = page.getByRole("dialog");
   await dialog.waitFor({ state: "visible", timeout: 10_000 });
-  expect(new URL(page.url()).pathname).toBe("/collection");
-  expect(new URL(page.url()).searchParams.get("view")).toBeTruthy();
-  await expect(dialog.getByRole("link", { name: /view full page/i })).toBeVisible();
+  // The address bar shows the shareable product URL while the grid stays put.
+  await expect(page).toHaveURL(/\/collection\/[^/?#]+$/);
+  await expect(dialog.getByRole("link", { name: /view (the )?full page/i })).toBeVisible();
+  await expect(tile).toBeAttached();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page).toHaveURL(/\/collection\?/);
 });

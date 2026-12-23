@@ -364,7 +364,9 @@ function CollectionPage() {
       if (qLocal !== q) {
         navigate({
           search: (prev: CollectionSearch) => ({ ...prev, q: qLocal }),
-          replace: true,
+          // The first search adds a history step so Back returns to the
+          // grid; further typing rewrites that step.
+          replace: q !== "",
           // Search input mutates URL state in place. Never reset scroll.
           resetScroll: false,
         });
@@ -671,7 +673,7 @@ function CollectionPage() {
         view: "",
         peek: undefined,
       }),
-      replace: true,
+      replace: false,
       resetScroll: false,
     });
     setSheetOpen(false);
@@ -686,7 +688,7 @@ function CollectionPage() {
         view: "",
         peek: undefined,
       }),
-      replace: true,
+      replace: false,
       resetScroll: false,
     });
   };
@@ -707,7 +709,7 @@ function CollectionPage() {
         view: "",
         peek: undefined,
       }),
-      replace: true,
+      replace: false,
       resetScroll: false,
     });
   };
@@ -1446,7 +1448,7 @@ function CollectionPage() {
                   view: "",
                   peek: undefined,
                 }),
-                replace: true,
+                replace: false,
                 resetScroll: false,
               });
             });
@@ -1465,7 +1467,7 @@ function CollectionPage() {
                   view: "",
                   peek: undefined,
                 }),
-                replace: true,
+                replace: false,
                 resetScroll: false,
               });
             });

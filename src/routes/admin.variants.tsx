@@ -10,6 +10,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { publishCatalogOverlay } from "@/lib/photos-admin.functions";
+import { publishSoon } from "@/lib/publish-queue";
 import { requireAdminOrRedirect } from "@/lib/admin-guard";
 import { runAdminMutation } from "@/lib/admin/runAdminMutation";
 import { withCdnWidth } from "@/lib/image-url";
@@ -164,6 +166,7 @@ function VariantSetup() {
     );
     setSaving(false);
     if (!res.ok) return;
+    publishSoon(() => publishCatalogOverlay());
     toast.success(`${current.title} is live as a ${axis.trim().toLowerCase()} picker.`);
     void refreshHistory();
     setFamilies((prev) =>
@@ -194,6 +197,7 @@ function VariantSetup() {
       },
     );
     if (!res.ok) return;
+    publishSoon(() => publishCatalogOverlay());
     toast.success("Back to a plain photo gallery.");
     void refreshHistory();
     setFamilies((prev) => prev.map((f) => (f.id === current.id ? { ...f, option_name: null } : f)));

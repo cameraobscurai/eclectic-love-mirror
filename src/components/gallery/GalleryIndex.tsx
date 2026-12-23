@@ -96,10 +96,10 @@ export function GalleryIndex({ projects, onOpen }: GalleryIndexProps) {
                         {p.number}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="font-display text-lg lg:text-2xl text-cream font-light group-hover:text-sand transition-colors truncate">
+                        <p className="font-display text-lg lg:text-2xl text-cream font-light group-hover:text-sand transition-colors break-words">
                           {p.planner}
                         </p>
-                        <p className="mt-1 text-[10px] uppercase tracking-[0.32em] text-cream/45 truncate">
+                        <p className="mt-1 text-[10px] uppercase tracking-[0.32em] text-cream/45 break-words">
                           {p.name}
                         </p>
                       </div>

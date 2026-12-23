@@ -187,7 +187,7 @@ const FIELD_META = {
   materials: {
     group: "details",
     label: "Materials",
-    type: "text",
+    type: "list",
     staffEditable: true,
     help: "Oak, brass, bouclé — comma-separated is fine.",
   },
@@ -404,6 +404,7 @@ function useDraft(product) {
     for (const k of Object.keys(FIELD_META)) {
       const raw = product?.[k];
       v[k] = raw == null ? (FIELD_META[k].type === "toggle" ? false : "") : raw;
+      if (FIELD_META[k].type === "list" && Array.isArray(raw)) v[k] = raw.join(", ");
     }
     return v;
   }, [product]);
@@ -458,6 +459,11 @@ function useDraft(product) {
         let v = values[k];
         if (meta.type === "number" || meta.type === "price") v = v === "" ? null : +v;
         if (meta.type === "toggle") v = !!v;
+        if (meta.type === "list" && typeof v === "string")
+          v = v
+            .split(",")
+            .map((part) => part.trim())
+            .filter(Boolean);
         patch[k] = v;
       }
       return patch;

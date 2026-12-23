@@ -220,12 +220,10 @@ export const Route = createFileRoute("/collection_/$slug")({
     // a purchasable offer or a price the customer cannot obtain here.
     const jsonLd = {
       "@context": "https://schema.org",
-      "@type": "Product",
+      "@type": "ItemPage",
       name: product.title,
       description: desc,
       url,
-      sku: product.id,
-      brand: { "@type": "Brand", name: "Eclectic Hive" },
       ...(img ? { image: img } : {}),
     };
 

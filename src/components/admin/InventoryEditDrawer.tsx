@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 
 import { ProductEditDrawer } from "@/components/admin/ProductEditDrawer";
@@ -185,13 +186,33 @@ export function InventoryEditDrawer({
           // against the reference tables and stamps taxonomy_review — that's
           // assignTaxonomy's job, so split it out of the ordinary patch.
           const { placement, rest } = splitPlacement(patch, row);
-          if (placement) await assign({ data: { ids: [id], ...placement } });
-          if (Object.keys(rest).length > 0) {
-            await upd({ data: { id, patch: rest } });
+          let wrote = false;
+          try {
+            if (placement) {
+              await assign({ data: { ids: [id], ...placement } });
+              wrote = true;
+            }
+            if (Object.keys(rest).length > 0) {
+              try {
+                await upd({ data: { id, patch: rest } });
+                wrote = true;
+              } catch (e) {
+                if (!placement) throw e;
+                throw new Error(
+                  `Collection and category were saved. The other changes were not: ${(e as Error).message}`,
+                );
+              }
+            }
+          } finally {
+            // Whatever did save has to reach the site, even if the rest was refused.
+            if (wrote) publishSoon(publish);
           }
-          publishSoon(publish);
-          const fresh = await get({ data: { id } });
-          setRow(fresh as ProductRow);
+          // Reading back only refreshes the screen, so its failure is not a failed save.
+          try {
+            setRow((await get({ data: { id } })) as ProductRow);
+          } catch {
+            toast.warning("Saved. Close and reopen this item to see the latest.");
+          }
           onSaved();
           auditFn({ data: { entityId: id, limit: 20 } })
             .then((r) => setAudit(r as unknown[]))

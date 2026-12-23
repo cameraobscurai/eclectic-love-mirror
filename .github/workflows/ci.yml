@@ -17,12 +17,12 @@ jobs:
   typecheck-and-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # The public Supabase settings come from the committed .env. Do not set
+    # VITE_SUPABASE_* here: an unset GitHub secret arrives as an empty string,
+    # which overrides .env and breaks every page in the browser tests.
     env:
       CI: "true"
       NODE_OPTIONS: "--max-old-space-size=6144"
-      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -57,9 +57,6 @@ jobs:
     timeout-minutes: 30
     env:
       CI: "true"
-      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-      VITE_SUPABASE_PROJECT_ID: ${{ secrets.VITE_SUPABASE_PROJECT_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -93,16 +90,21 @@ jobs:
           done
           echo "dev server never became ready"; cat /tmp/dev-server.log; exit 1
 
-      # Fit / floor-anchoring regression gate. Compares measured silhouettes
-      # against scripts/audit/tile-fit-baseline.json. To intentionally retune a
-      # category, run `bun run fit:baseline` locally and commit the new baseline.
-      - name: Fit + floor-anchor regression gate
+      # Tile fit and screenshots are measured on the live catalog, so they change
+      # whenever inventory or photos change, not only when code does. They report
+      # for review and do not block; behaviour tests below do.
+      - name: Fit + floor-anchor report
+        continue-on-error: true
         run: bun run fit:check
 
-      # Includes layout-visual.spec.ts — QuickView + PDP screenshot
-      # regression. Re-baseline intentionally with `bun run visual:baseline`.
-      - name: Console + network health + visual regression
-        run: bunx playwright test
+      - name: Console + network health + behaviour
+        run: bunx playwright test --grep-invert "layout —"
+
+      # Re-baseline intentionally with `bun run visual:baseline`.
+      - name: Screenshot comparison report
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: bunx playwright test layout-visual.spec.ts
 
       - name: Upload visual diffs
         if: failure()
