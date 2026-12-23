@@ -4,7 +4,11 @@ import { UploadCloud } from "lucide-react";
 import { toast } from "sonner";
 
 import { getPublishStatus, publishCatalogOverlay } from "@/lib/photos-admin.functions";
-import { isPublishPending, subscribePublishPending } from "@/lib/publish-pending";
+import {
+  isPublishPending,
+  subscribePublishPending,
+  syncPublishPending,
+} from "@/lib/publish-pending";
 import { publishNow } from "@/lib/publish-queue";
 
 /**
@@ -20,16 +24,24 @@ export function PublishBar() {
   const [pending, setPending] = useState(isPublishPending());
   const [count, setCount] = useState<number | null>(null);
 
-  useEffect(() => subscribePublishPending(setPending), []);
+  // The store is the only thing that says whether the button is lit, so any
+  // publish (this button, the sidebar, an automatic one) switches it off.
+  useEffect(
+    () =>
+      subscribePublishPending((p) => {
+        setPending(p);
+        if (!p) setCount(null);
+      }),
+    [],
+  );
 
   // Server truth: how many rows changed since the last published snapshot.
   // The in-memory flag above only survives the current page; this survives a
   // reload, a different browser, and edits made by someone else.
   const refresh = useCallback(async () => {
     try {
-      const s = await getPublishStatus();
-      setCount(s.pending);
-      if (s.pending > 0) setPending(true);
+      const n = await syncPublishPending(async () => (await getPublishStatus()).pending);
+      if (n !== null) setCount(n);
     } catch {
       /* status is advisory — never block the button on it */
     }
@@ -51,7 +63,6 @@ export function PublishBar() {
     const id = toast.loading("PUBLISHING TO LIVE SITE…");
     try {
       const res = await publishNow(publishFn);
-      setCount(0);
       toast.success(`PUBLISHED · ${res.count} PRODUCTS LIVE · THE SITE NOW MATCHES THE ADMIN`, {
         id,
       });

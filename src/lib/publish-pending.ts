@@ -9,6 +9,7 @@
  */
 
 let pending = false;
+let publishes = 0;
 const listeners = new Set<(p: boolean) => void>();
 
 function emit() {
@@ -24,9 +25,22 @@ export function markPublishPending(): void {
 
 /** Call after a successful publish. */
 export function clearPublishPending(): void {
+  publishes += 1;
   if (!pending) return;
   pending = false;
   emit();
+}
+
+/**
+ * Ask the server how many changes are unpublished and light the button if any.
+ * Returns null when a publish finished while waiting: that answer is out of date.
+ */
+export async function syncPublishPending(read: () => Promise<number>): Promise<number | null> {
+  const before = publishes;
+  const count = await read();
+  if (publishes !== before) return null;
+  if (count > 0) markPublishPending();
+  return count;
 }
 
 export function isPublishPending(): boolean {
