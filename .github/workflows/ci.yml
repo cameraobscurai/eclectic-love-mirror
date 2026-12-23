@@ -99,7 +99,6 @@ jobs:
       # Includes layout-visual.spec.ts — QuickView + PDP screenshot
       # regression. Re-baseline intentionally with `bun run visual:baseline`.
       - name: Console + network health + visual regression
-        if: ${{ !cancelled() }}
         run: bunx playwright test
 
       - name: Upload visual diffs

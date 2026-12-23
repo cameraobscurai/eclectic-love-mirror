@@ -16,6 +16,7 @@ const SETTLE_MS = 1_500;
 
 let tail: Promise<unknown> = Promise.resolve();
 let timer: ReturnType<typeof setTimeout> | null = null;
+let failureShown = false;
 
 /** Publish now, after any publish already running. Rejects if it fails. */
 export function publishNow<T>(publish: () => Promise<T>): Promise<T> {
@@ -43,11 +44,13 @@ export function publishSoon(
     onState?.("publishing");
     publishNow(publish).then(
       () => {
-        toast.dismiss("publish-failed");
+        if (failureShown) toast.dismiss("publish-failed");
+        failureShown = false;
         onState?.("live");
       },
       () => {
         onState?.("failed");
+        failureShown = true;
         toast.error("Saved, but not on the site yet", {
           id: "publish-failed",
           duration: Infinity,
