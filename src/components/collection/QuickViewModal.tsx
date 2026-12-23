@@ -9,6 +9,8 @@ import { useInquiry } from "@/hooks/use-inquiry";
 
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { CollectionProduct } from "@/lib/phase3-catalog";
+import { imageKey } from "@/lib/family-cover";
+import { ownerOfPhoto } from "@/lib/variant-photos";
 
 import { withCdnWidth } from "@/lib/image-url";
 import { NormalizedProductImage } from "./NormalizedProductImage";
@@ -58,96 +60,37 @@ export function QuickViewModal({
   const [zoneSize, setZoneSize] = useState({ w: 0, h: 0 });
   const [imgNatural, setImgNatural] = useState<{ w: number; h: number } | null>(null);
 
-  // Match an image to a variant by filename heuristic — numeric ("AKOYA 7.png" → 7"
-  // variant) then distinguishing-token match (Fork/Knife/Bowl/etc.). Distinguishing
-  // = tokens that appear in this variant's title but not in every other variant.
-  // Score-based so the strongest match wins on filenames that contain partial
-  // tokens shared across variants.
-  const variants = Array.isArray(product.variants) ? product.variants : [];
-  const familyToken = (product.title ?? "").split(/\s+/)[0] ?? "";
-
-  const variantTokens = useMemo(() => {
-    const stripFamily = (t: string) =>
-      t
-        .replace(new RegExp("^" + familyToken.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "")
-        .trim()
-        .toUpperCase();
-    const all = variants.map((v) => {
-      const tail = stripFamily(v.title ?? "");
-      const toks = tail.split(/\s+/).filter((t) => t.length >= 2 && !/["\d.]/.test(t));
-      return { id: v.id, tokens: toks };
-    });
-    // Distinguishing = token not present in EVERY other variant
-    return all.map(({ id, tokens }) => {
-      const others = all.filter((o) => o.id !== id);
-      const distinguishing = tokens.filter((t) => !others.every((o) => o.tokens.includes(t)));
-      return { id, tokens, distinguishing };
-    });
-  }, [variants, familyToken]);
+  // Which option each photo shows comes from the option's own record
+  // (@/lib/variant-photos), never from guessing at the file name here.
+  const variants = useMemo(
+    () => (Array.isArray(product.variants) ? product.variants : []),
+    [product.variants],
+  );
 
   function matchVariant(img: { url: string } | null | undefined) {
-    if (!img || variants.length === 0) return null;
-    const fname = decodeURIComponent(img.url.split("/").pop() ?? "").toUpperCase();
-    // Numeric size match wins outright
-    const numMatch = fname.match(/(\d+(?:\.\d+)?)/);
-    if (numMatch) {
-      const v = variants.find((vv) => vv.title?.includes(`${numMatch[1]}"`));
-      if (v) return v;
-    }
-    // Score by distinguishing tokens present in filename
-    let best: { v: (typeof variants)[number]; score: number } | null = null;
-    for (const v of variants) {
-      const meta = variantTokens.find((m) => m.id === v.id);
-      if (!meta || meta.distinguishing.length === 0) continue;
-      const hit = meta.distinguishing.filter((t) => fname.includes(t)).length;
-      if (hit === 0) continue;
-      // Require all distinguishing tokens present (full match) OR a single
-      // distinguishing token that is unique to this variant.
-      const full = hit === meta.distinguishing.length;
-      const score = full ? hit + 1 : hit;
-      if (!best || score > best.score) best = { v, score };
-    }
-    return best?.v ?? null;
+    return img ? ownerOfPhoto(img.url, variants) : null;
   }
 
-  // Find first image that maps to a given variant. Memoized lookup so the
-  // variant list and chips don't recompute O(n*m) per render.
   const variantImageIdx = useMemo(() => {
-    const map = new Map<string, number>();
-    // 1. Direct URL match — variants baked with `imageUrl` (the variant's own
-    //    primary image) win over filename heuristics. This makes recently
-    //    touched flatware/glassware sets (Midas, Donaver, Adonis, Sage, …)
-    //    map cleanly even when filenames are opaque ("ChatGPT Image …png").
-    const urlIndex = new Map<string, number>();
+    const byKey = new Map<string, number>();
     product.images.forEach((im, i) => {
-      if (im?.url && !urlIndex.has(im.url)) urlIndex.set(im.url, i);
+      if (im?.url && !byKey.has(imageKey(im.url))) byKey.set(imageKey(im.url), i);
     });
+    const map = new Map<string, number>();
     for (const v of variants) {
-      const url = (v as { imageUrl?: string | null }).imageUrl;
-      const index = url ? urlIndex.get(url) : undefined;
+      const index = v.imageUrl ? byKey.get(imageKey(v.imageUrl)) : undefined;
       if (index !== undefined) map.set(v.id, index);
     }
-    // 2. Filename heuristic fallback for variants without a baked imageUrl.
-    product.images.forEach((im, i) => {
-      const v = matchVariant(im);
-      if (v && !map.has(v.id)) map.set(v.id, i);
-    });
     return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product.id, product.images, variants, variantTokens]);
+  }, [product.images, variants]);
 
   // The "set" image — family group shot (e.g. "AKOYA+Set.png") that doesn't
   // map to any individual variant. First image with no variant match wins.
   // Surfaced as its own row in the rail.
   const setImageIdx = useMemo(() => {
-    // Images already claimed by a variant (via baked imageUrl or filename
-    // heuristic) are NOT the set shot. Find the first image not claimed.
-    const claimed = new Set(variantImageIdx.values());
-    let i = product.images.findIndex((im, idx) => !claimed.has(idx) && matchVariant(im) === null);
-    if (i < 0) i = product.images.findIndex((im) => matchVariant(im) === null);
+    const i = product.images.findIndex((im) => ownerOfPhoto(im.url, variants) === null);
     return i >= 0 ? i : null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [product.id, product.images, variantTokens, variantImageIdx]);
+  }, [product.images, variants]);
 
   // Selection: 'set' for the family shot, a variant id for a specific piece,
   // or null (defer to whatever the current image maps to).

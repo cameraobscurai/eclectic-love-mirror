@@ -19,6 +19,7 @@ import {
   resolveLeadId,
   sortByFamilyPosition,
 } from "@/lib/family-cover";
+import { pickVariantPhotos } from "@/lib/variant-photos";
 import { applyTombstones } from "@/lib/tombstones";
 
 // NOTE: catalog JSON is dynamically imported below so it doesn't land in any
@@ -87,6 +88,8 @@ export interface CollectionProduct {
     label?: string | null;
     /** True when the photo came from an explicit pointer, not convention. */
     pinned?: boolean;
+    /** Photos on this option's own record. */
+    photos?: string[];
     /** True for the family's display lead. */
     isLead?: boolean;
   }>;
@@ -363,6 +366,17 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
               { leadCoverWins: true },
             );
 
+            const picks = pickVariantPhotos(
+              members.map((v) => {
+                const row = overlay.get(v.id);
+                return {
+                  id: v.id,
+                  title: row?.title ?? v.title,
+                  photos: Array.isArray(row?.images) ? row.images : [],
+                  pinned: row?.variant_cover_url,
+                };
+              }),
+            );
             variantsOut = members.map((v) => {
               const row = overlay.get(v.id);
               const rowImages = Array.isArray(row?.images) ? row.images : [];
@@ -378,7 +392,8 @@ export async function getCollectionCatalog(): Promise<CatalogPayload> {
                 title: row?.title ?? v.title,
                 dimensions: row?.dimensions_raw ?? v.dimensions,
                 stockedQuantity: stockText(row, v.stockedQuantity),
-                imageUrl: pinned ?? rowImages[0] ?? v.imageUrl ?? null,
+                imageUrl: rowImages.length > 0 ? (picks.get(v.id) ?? null) : (v.imageUrl ?? null),
+                photos: rowImages,
                 label: row?.variant_label ?? v.label ?? null,
                 pinned: !!pinned,
               };
